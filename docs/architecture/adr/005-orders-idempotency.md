@@ -55,7 +55,8 @@ POST /orders  (header Idempotency-Key: optional)
 5. $transaction:
      create Order (idempotencyKey, subtotal, discount, promoCode, total)
      create OrderItem + OrderItemTopping
-     PromotionsService.consumeUsage(tx, promo)   // updateMany WHERE usedCount < usageLimit
+     StockService.reserve(tx, items)            // OCC: WHERE version = v AND stock >= qty
+     PromotionsService.consumeUsage(tx, promo)  // updateMany WHERE usedCount < usageLimit
 6. commit ──▶ 201 Created
 ```
 
@@ -98,16 +99,16 @@ Nhờ vậy `usedCount` không bao giờ vượt `usageLimit` kể cả khi nhi�
 
 ### 3.3. Kiểm chứng
 
-- `backend/test/orders/orders-idempotency.spec.ts` — 2 request tuần tự & **song song** cùng key → 1 đơn; mã chỉ trừ 1 lượt; điểm chỉ cộng 1 lần.
-- `backend/test/promotions/promotions.service.spec.ts` — `consumeUsage` ném `PROMO_EXHAUSTED` khi `updateMany` trả 0 dòng.
-- `backend/test/orders/orders.e2e-spec.ts` — HTTP lần 2 trả **200 + `Idempotent-Replayed: true`**.
+- `tests/orders/orders-idempotency.spec.ts` — 2 request tuần tự & **song song** cùng key → 1 đơn; mã chỉ trừ 1 lượt; điểm chỉ cộng 1 lần.
+- `tests/promotions/promotions.service.spec.ts` — `consumeUsage` ném `PROMO_EXHAUSTED` khi `updateMany` trả 0 dòng.
+- `tests/orders/orders.e2e-spec.ts` — HTTP lần 2 trả **200 + `Idempotent-Replayed: true`**.
 
 ---
 
 ## 4. Tham chiếu
 
-- `backend/src/orders/orders.service.ts` (`create`, `findExistingByKey`, `isUniqueViolation`)
-- `backend/src/promotions/promotions.service.ts` (`consumeUsage`)
-- `backend/prisma/schema.prisma` — `@@unique([userId, idempotencyKey])`
+- `apps/api/src/orders/orders.service.ts` (`create`, `findExistingByKey`, `isUniqueViolation`)
+- `apps/api/src/promotions/promotions.service.ts` (`consumeUsage`)
+- `apps/api/prisma/schema.prisma` — `@@unique([userId, idempotencyKey])`
 - `docs/api-contract.md` §4 — `POST /orders`, header `Idempotency-Key`, `Idempotent-Replayed`
 - ADR-003 §2.2 — idempotency cho `POST /payments`

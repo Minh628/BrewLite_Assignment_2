@@ -37,20 +37,23 @@ activate DB
 DB --> OS: null (Chưa tạo đơn)
 deactivate DB
 
+OS -> OS: PricingService tính giá từ DB & PromotionsService.evaluate()
 OS -> DB: Mở $transaction
 activate DB
+
+OS -> DB: Tạo Order (PENDING) + OrderItem + OrderItemTopping
 
 OS -> SS: reserve(tx, items)
 activate SS
 note over SS, DB
-  Optimistic Locking (OCC):
+  Optimistic Locking (OCC, retry tối đa 3 lần):
   UPDATE "Product"
   SET stock = stock - qty, version = version + 1
   WHERE id = ? AND version = ? AND stock >= qty
 end note
 
 SS -> DB: updateMany(Product where version, stock >= qty)
-alt #LightPink Không đủ tồn kho hoặc xung đột phiên bản (Affected Rows = 0)
+alt #LightPink Không đủ tồn kho hoặc xung đột phiên bản (count = 0 sau retry)
     DB --> SS: count = 0
     SS --> OS: throw ConflictException({ code: 'OUT_OF_STOCK', productId })
     deactivate SS
@@ -60,14 +63,13 @@ alt #LightPink Không đủ tồn kho hoặc xung đột phiên bản (Affected 
     OC --> FE: 409 Conflict { code: "OUT_OF_STOCK", productId }
     deactivate OC
     FE --> User: Báo hết hàng trên giao diện, giữ nguyên giỏ hàng
-else #LightGreen Trừ tồn kho thành công (Affected Rows > 0)
+else #LightGreen Trừ tồn kho thành công (count = 1)
     DB --> SS: count = 1
     SS --> OS: reserve success
     deactivate SS
     activate OS
     activate OC
-    OS -> DB: Áp mã Promotion (nếu có) & Tạo Order (status = PENDING)
-    DB --> OS: Trả về bản ghi Order mới (#orderId: 1001)
+    OS -> DB: PromotionsService.consumeUsage(tx, promotion) (nếu có mã)
     OS -> DB: Commit transaction
     deactivate DB
     OS --> OC: CreateOrderResult ({ orderId: 1001, status: PENDING, total: 45000 })
@@ -131,14 +133,15 @@ alt #LightGreen Chữ ký hợp lệ & Giao dịch thành công (ResponseCode = 
     activate FE
     FE -> PC: GET /payments/vnpay/return?vnp_...
     activate PC
+    PC -> PC: Gọi nội bộ handleVnpayIpn(query) (đồng bộ localhost, idempotent)
     PC -> VS: verifyCallback(query)
     activate VS
-    VS --> PC: { isValid: true, isSuccess: true, orderId: 1001 }
+    VS --> PC: { isValid: true, isSuccess: true, orderId: 1001, method, responseCode }
     deactivate VS
-    PC --> FE: 200 OK { isValid: true, isSuccess: true, orderId: 1001 }
+    PC --> FE: 200 OK { isValid: true, isSuccess: true, orderId: 1001, method, responseCode, rspCode }
     deactivate PC
-    FE -> FE: Xóa giỏ hàng (useCart.clear()) & dọn session
-    FE --> User: Hiển thị màn hình đặt hàng thành công (#1001 - PAID)
+    FE -> FE: Xóa giỏ hàng (useCart.clear()) & dọn sessionStorage
+    FE --> User: Hiển thị kết quả thành công (#1001) & nút tới /orders/1001
     deactivate FE
     deactivate User
 else #LightPink Giao dịch thất bại hoặc khách hủy (ResponseCode != '00')
@@ -158,7 +161,7 @@ else #LightPink Giao dịch thất bại hoặc khách hủy (ResponseCode != '0
 
     Gateway --> FE: Redirect về /orders/vnpay-return?...
     activate FE
-    FE --> User: Hiển thị lỗi thanh toán, cho phép chọn "Thử lại" hoặc "Hủy đơn"
+    FE --> User: Hiển thị lỗi thanh toán, nút "Thử thanh toán lại" hoặc "Xem đơn hàng #1001" (để hủy)
     deactivate FE
     deactivate User
 end

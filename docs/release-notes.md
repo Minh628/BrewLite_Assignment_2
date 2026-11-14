@@ -218,21 +218,38 @@ Tiếp nối v1.0.0, đợt post-Sprint-3 bổ sung các cải tiến hướng t
 - **59/59 frontend tests pass** (5 integration skip vì cần `API_E2E_URL`)
 - Benchmark p95: `GET /products` 7.2 ms (10 conn), `POST /orders` 16.0 ms (10 conn)
 
-## E. Known limitations trong v1.1.0
+## E. Known limitations trong v1.1.0 _(đã xử lý phần lớn ở v1.2.0 bên dưới)_
 
-- `docs/deployment.md` (31.2) chưa tồn tại — chờ M5
-- Migration drift `backend/prisma/migrations/20261107035437_init/` chưa được clean up
-- CD pipeline + deploy production (T5.3, T5.4-b) chưa hoàn thành — kế hoạch 12-13/11
-- Playwright E2E (T5.2-d) chưa có — kế hoạch 12/11
-- UI nhập mã giảm giá ở checkout (PB-27) chưa có — chuyển "Sau MVP"
+- ~~`docs/deployment.md` (31.2) chưa tồn tại~~ → **Đã hoàn thành ở v1.2.0**
+- ~~Migration drift `20261107035437_init`~~ → **Đã dọn sạch ở v1.2.0**
+- ~~Playwright E2E (T5.2-d) chưa có~~ → **Đã hoàn thành ở `apps/web/e2e/checkout.spec.ts`**
+- ~~UI nhập mã giảm giá ở checkout (PB-27)~~ → **Đã hoàn thành ở `apps/web/src/app/checkout/page.tsx`**
+- Deploy production thật (T5.4-b): đã sẵn `cd.yml`, đang chờ cấu hình platform secrets và chốt URL HTTPS.
+
+---
+
+# BrewLite — Release Notes v1.2.0 (Assignment 2 Delivery)
+
+> **Cập nhật đồng bộ toàn bộ mã nguồn, kiểm thử và tài liệu bàn giao.**
+
+## Highlights mới so với v1.1.0
+
+| Nhóm                            | Thay đổi đã hoàn thiện                                                                                                                                                                                                             |
+| :------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Thanh toán VNPay Sandbox**    | Tích hợp `VnpayService` (HMAC-SHA512, `POST /payments/vnpay/create-url`, `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return`) và trang `/orders/vnpay-return`; giữ `MockPaymentGateway` (`POST /payments`) cho automated test. |
+| **Mã giảm giá UI (PB-27)**      | Bổ sung ô nhập/áp dụng/gỡ mã khuyến mãi trực tiếp trên `/checkout` (`POST /promotions/validate`).                                                                                                                                  |
+| **Hủy đơn hàng (PB-25)**        | Bổ sung `POST /orders/:id/cancel` và modal hủy đơn trên `/orders/[id]` (hoàn kho, thu hồi điểm, hoàn lượt mã, đánh dấu `Payment.REFUNDED`).                                                                                        |
+| **Cấu trúc Monorepo chuẩn**     | Chuyển sang `apps/web/` + `apps/api/` + `tests/` khớp Assignment 2 §4.1 (cập nhật ADR-001, CI/CD, Docker Compose).                                                                                                                 |
+| **Database & Health check**     | Dọn sạch migration drift; bổ sung migration `20261109120000_add_schema_constraints` + `GET /health` kiểm tra DB (`SELECT 1`).                                                                                                      |
+| **Playwright E2E & Video demo** | Bổ sung `apps/web/e2e/checkout.spec.ts` (viewport 375×667 chạy trong CI) và video demo Desktop/Mobile tại `docs/evidence/`.                                                                                                        |
+| **CD & Tài liệu đồng bộ**       | Hoàn thiện `.github/workflows/cd.yml`, `docs/deployment.md`, `docs/runbook-rollback.md`, đồng bộ toàn bộ ERD, API Contract, SRS, UC, ADR và Diagrams.                                                                              |
 
 ## F. Upgrade guide
 
 Chạy sau khi pull:
 
 ```bash
-# Cập nhật backend/.env (gitignored) thêm CORS_ORIGIN cho port 3002 nếu chưa có
-# Dòng mới:
+# Cập nhật apps/api/.env (gitignored) thêm CORS_ORIGIN cho port 3002 và thông tin VNPay Sandbox nếu test thanh toán
 CORS_ORIGIN=http://localhost:3000,http://127.0.0.1:3000,http://localhost:3002,http://127.0.0.1:3002
 
 # Chạy 3 terminal:

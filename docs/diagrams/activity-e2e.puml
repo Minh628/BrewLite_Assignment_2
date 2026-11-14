@@ -28,20 +28,21 @@ start
 :SELECT * FROM "Product" WHERE "isActive" = true;
 
 |Giao diện Next.js (Web Frontend)|
-:Hiển thị trang /menu (danh sách món kèm trạng thái tồn kho);
+:Hiển thị trang /menu (danh sách món kèm cờ inStock);
 
 |Khách hàng (Customer)|
-:Chọn sản phẩm, tùy biến Size (S/M/L) và Topping;
+:Chọn món -> mở trang chi tiết /products/{id};
+:Tùy biến Size (S/M/L), Topping và Số lượng;
 
 ' === NHÁNH 1: KIỂM TRA TỒN KHO TRÊN GIAO DIỆN ===
-if (Sản phẩm còn hàng (stock > 0)?) then (Còn hàng)
+if (Sản phẩm còn hàng (inStock = true)?) then (Còn hàng)
   :Nhấn "Thêm vào giỏ hàng";
   |Giao diện Next.js (Web Frontend)|
   :Cập nhật state giỏ hàng (Zustand Store);
   :Hiển thị Badge số lượng trên Header;
 else (Hết hàng)
   |Giao diện Next.js (Web Frontend)|
-  :Hiển thị badge "Hết hàng" (Disable nút thêm);
+  :Hiển thị badge "Hết hàng" (ẩn/tắt nút thêm);
   |Khách hàng (Customer)|
   :Chọn món khác hoặc thoát;
   stop
@@ -64,9 +65,9 @@ else (Chưa đăng nhập)
 endif
 
 |Khách hàng (Customer)|
-:Nhập mã khuyến mãi (PromoCode - nếu có);
-:Chọn phương thức thanh toán (VNPay hoặc Thẻ/Ví);
-:Nhấn nút "Xác nhận đặt hàng";
+:Nhập mã khuyến mãi (PromoCode - gọi POST /promotions/validate);
+:Chọn phương thức thanh toán (CARD hoặc WALLET qua VNPay);
+:Nhấn nút "Tiến hành thanh toán qua VNPay";
 
 |Giao diện Next.js (Web Frontend)|
 :Gửi POST /orders\n(Header: Bearer JWT, Idempotency-Key: UUID);
@@ -74,75 +75,70 @@ endif
 |Hệ thống NestJS (API & Services)|
 :Kiểm tra Idempotency-Key trong Database;
 if (Khóa Idempotency đã tồn tại?) then (Đã tạo trước đó)
-  :Trả về đơn hàng cũ (replayed = true, chống duplicate);
+  :Trả về đơn hàng cũ (HTTP 200, Header Idempotent-Replayed: true);
 else (Khóa mới hợp lệ)
+  :Tính giá từ DB (PricingService) & Đánh giá mã giảm giá;
   :Mở Database Transaction ($transaction);
-  :Khóa dòng & kiểm tra tồn kho (Optimistic Locking - OCC);
+  :Tạo Order PENDING & các OrderItem / OrderItemTopping;
+  :Giữ tồn kho (Optimistic Locking - OCC, tối đa 3 lần thử);
   |Cơ sở dữ liệu (PostgreSQL)|
   :UPDATE "Product" SET stock = stock - qty, version = version + 1\nWHERE id = ? AND version = ? AND stock >= qty;
   |Hệ thống NestJS (API & Services)|
-  
+
   ' === NHÁNH 1B: XUNG ĐỘT KHO / HẾT HÀNG KHI ĐẶT HÀNG ===
   if (Trừ kho OCC thành công?) then (Thành công)
-    :Tạo Order PENDING và các OrderItem;
     if (Có mã giảm giá hợp lệ?) then (Có)
-      :Tính số tiền giảm & tăng usageCount của Promotion;
+      :Tăng usedCount có điều kiện (consumeUsage);
     else (Không)
     endif
     |Cơ sở dữ liệu (PostgreSQL)|
     :Commit Transaction đơn hàng;
     |Hệ thống NestJS (API & Services)|
-    :Trả về mã đơn hàng (orderId) & tổng tiền;
+    :Trả về mã đơn hàng (orderId) & tổng tiền (201 Created);
   else (Xung đột version / Hết hàng)
     |Cơ sở dữ liệu (PostgreSQL)|
     :Rollback Transaction;
     |Hệ thống NestJS (API & Services)|
     :Ném ngoại lệ 409 OUT_OF_STOCK;
     |Giao diện Next.js (Web Frontend)|
-    :Hiển thị lỗi "Món vừa hết hàng, vui lòng điều chỉnh giỏ";
+    :Hiển thị lỗi "Món vừa hết hàng, vui lòng kiểm tra lại giỏ hàng";
     stop
   endif
 endif
 
-' === LUỒNG THANH TOÁN (PAYMENT GATEWAY) ===
+' === LUỒNG THANH TOÁN (VNPAY SANDBOX) ===
 |Giao diện Next.js (Web Frontend)|
-if (Phương thức thanh toán là VNPay Sandbox?) then (VNPay)
-  :Gửi POST /payments/vnpay/create-url { orderId, method: 'CARD' };
-  |Hệ thống NestJS (API & Services)|
-  :Tạo vnp_ExpireDate (+15p) & Ký số HMAC-SHA512;
-  :Trả về Payment URL;
-  |Giao diện Next.js (Web Frontend)|
-  :Chuyển hướng trình duyệt sang cổng VNPay Sandbox;
-  |Cổng thanh toán (VNPay / Mock)|
-  :Khách hàng quét mã QR hoặc nhập thẻ test (NCB);
-  |Khách hàng (Customer)|
-  :Xác nhận thanh toán / Nhập OTP (123456);
-else (Mock/Card Trực tiếp)
-  |Giao diện Next.js (Web Frontend)|
-  :Gửi POST /payments { orderId, method, cardNumber };
-  |Hệ thống NestJS (API & Services)|
-  :Xử lý thanh toán thẻ nội bộ;
-endif
+:Gửi POST /payments/vnpay/create-url { orderId, method };
+|Hệ thống NestJS (API & Services)|
+:Tạo vnp_ExpireDate (+15p GMT+7) & Ký số HMAC-SHA512;
+:Trả về Payment URL;
+|Giao diện Next.js (Web Frontend)|
+:Chuyển hướng trình duyệt sang cổng VNPay Sandbox;
+|Cổng thanh toán (VNPay / Mock)|
+:Khách hàng quét VNPAY-QR hoặc nhập thẻ test (NCB);
+|Khách hàng (Customer)|
+:Xác nhận thanh toán / Nhập OTP (123456);
 
 ' === NHÁNH 3: KẾT QUẢ THANH TOÁN & XỬ LÝ FAIL / RETRY ===
 |Hệ thống NestJS (API & Services)|
-if (Giao dịch thanh toán thành công?) then (Thành công)
-  :Ghi nhận Payment SUCCEEDED;
+:Nhận IPN / Return URL & Xác thực chữ ký HMAC-SHA512;
+if (Giao dịch thanh toán thành công (ResponseCode = '00')?) then (Thành công)
+  :Ghi nhận Payment SUCCEEDED (idempotencyKey tất định);
   :Cập nhật trạng thái Order -> PAID;
   :Kích hoạt Loyalty Hook tính điểm thưởng;
   |Cơ sở dữ liệu (PostgreSQL)|
-  :Cập nhật User.loyaltyPoints (tích điểm);
+  :Cập nhật User.loyaltyPoints & Order.pointsEarned;
   |Giao diện Next.js (Web Frontend)|
-  :Xóa giỏ hàng (Clear Zustand Store);
-  :Điều hướng sang trang /orders/{id} (Order Success);
-  
+  :Xóa giỏ hàng (Clear Zustand Store) & dọn sessionStorage;
+  :Hiển thị kết quả tại /orders/vnpay-return -> mở /orders/{id} (polling 5s);
+
   |Nhân viên pha chế (Barista)|
-  :Nhận đơn trên Barista Board (PAID);
+  :Nhận đơn trên Barista Board (/barista - cột PAID);
   :Chuyển trạng thái: PREPARING -> READY;
-  
+
   |Khách hàng (Customer)|
-  :Nhận thông báo "Đồ uống đã sẵn sàng" & Lấy đồ tại quầy;
-  
+  :Thấy banner "Đồ uống đã sẵn sàng!" & Lấy đồ tại quầy;
+
   |Nhân viên pha chế (Barista)|
   :Xác nhận hoàn thành đơn: COMPLETED;
   stop
@@ -150,31 +146,26 @@ else (Thất bại / Hết hạn / Khách hủy)
   :Ghi nhận Payment FAILED;
   :Cập nhật trạng thái Order -> PAYMENT_FAILED;
   |Giao diện Next.js (Web Frontend)|
-  :Giữ nguyên giỏ hàng, thông báo lý do thất bại;
-  
+  :Giữ nguyên giỏ hàng, thông báo lý do thất bại tại /orders/vnpay-return;
+
   |Khách hàng (Customer)|
   if (Khách hàng muốn thử thanh toán lại?) then (Thử lại)
-    :Đổi phương thức thanh toán hoặc thử lại;
+    :Bấm "Thử thanh toán lại" (về /checkout hoặc /orders/{id});
     |Giao diện Next.js (Web Frontend)|
-    :Tạo Idempotency-Key mới gửi POST /payments;
-    note right
-      Nếu timeout/mất mạng: gửi lại cùng Key.
-      Nếu bị ngân hàng từ chối: gửi Key mới.
-    end note
-    ' Luồng lặp lại thanh toán
+    :Gọi lại POST /payments/vnpay/create-url (vnp_TxnRef mới);
     |Hệ thống NestJS (API & Services)|
-    :Xử lý lại yêu cầu thanh toán;
+    :Tạo URL VNPay mới cho đơn PAYMENT_FAILED;
     stop
   else (Hủy đơn hàng)
     |Giao diện Next.js (Web Frontend)|
-    :Gửi yêu cầu hủy đơn hàng (POST /orders/{id}/cancel);
+    :Vào /orders/{id} gửi hủy đơn (POST /orders/{id}/cancel);
     |Hệ thống NestJS (API & Services)|
     :Chuyển trạng thái Order sang CANCELLED;
-    :Gọi StockService.release(orderId) hoàn trả tồn kho;
+    :Hoàn kho (StockService.release) & hoàn lượt mã (releaseUsage);
     |Cơ sở dữ liệu (PostgreSQL)|
     :UPDATE "Product" SET stock = stock + qty, version = version + 1;
     |Giao diện Next.js (Web Frontend)|
-    :Hiển thị thông báo "Đơn hàng đã được hủy, kho đã được hoàn lại";
+    :Hiển thị trạng thái "Đơn hàng đã được hủy";
     |Khách hàng (Customer)|
     stop
   endif

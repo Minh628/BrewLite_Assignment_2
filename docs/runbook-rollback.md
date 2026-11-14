@@ -8,12 +8,12 @@
 
 ## 1. Khi nào phải rollback
 
-| Dấu hiệu                                                         | Mức độ       | Hành động                        |
-| ---------------------------------------------------------------- | ------------ | -------------------------------- |
-| Job `Smoke test GET /health` trong CD đỏ                         | Nghiêm trọng | Rollback ngay (mục 2)            |
-| `GET /health` khác 200 hoặc tỷ lệ 5xx tăng sau deploy            | Nghiêm trọng | Rollback ngay (mục 2)            |
-| Luồng đăng nhập / đặt đơn / thanh toán mock hỏng trên production | Nghiêm trọng | Rollback ngay (mục 2)            |
-| Lỗi giao diện nhỏ, không chặn luồng đặt đơn                      | Thấp         | Sửa tiếp bằng PR, không rollback |
+| Dấu hiệu                                                          | Mức độ       | Hành động                        |
+| ----------------------------------------------------------------- | ------------ | -------------------------------- |
+| Job `Smoke test GET /health` trong CD đỏ                          | Nghiêm trọng | Rollback ngay (mục 2)            |
+| `GET /health` khác 200 hoặc tỷ lệ 5xx tăng sau deploy             | Nghiêm trọng | Rollback ngay (mục 2)            |
+| Luồng đăng nhập / đặt đơn / thanh toán VNPay hỏng trên production | Nghiêm trọng | Rollback ngay (mục 2)            |
+| Lỗi giao diện nhỏ, không chặn luồng đặt đơn                       | Thấp         | Sửa tiếp bằng PR, không rollback |
 
 ## 2. Rollback API (Render + image GHCR)
 

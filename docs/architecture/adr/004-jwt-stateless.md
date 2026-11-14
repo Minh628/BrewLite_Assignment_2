@@ -97,7 +97,7 @@ Ràng buộc:
 
 ## 4. Tham chiếu
 
-- `backend/src/auth/` — `auth.module.ts`, `auth.service.ts`, `strategies/jwt.strategy.ts`, `guards/jwt-auth.guard.ts`, `guards/roles.guard.ts`, `decorators/current-user.decorator.ts`
-- `frontend/src/store/auth.ts`, `frontend/src/middleware.ts`, `frontend/src/lib/api.ts`
+- `apps/api/src/auth/` — `auth.module.ts`, `auth.service.ts`, `strategies/jwt.strategy.ts`, `guards/jwt-auth.guard.ts`, `guards/roles.guard.ts`, `decorators/current-user.decorator.ts`
+- `apps/web/src/store/auth.ts`, `apps/web/src/middleware.ts`, `apps/web/src/lib/api.ts`
 - `docs/api-contract.md` — `/auth/register`, `/auth/login`, mã lỗi 401/403
 - ADR-001 (monorepo), ADR-002 (PostgreSQL), ADR-003 (state machine & idempotency)

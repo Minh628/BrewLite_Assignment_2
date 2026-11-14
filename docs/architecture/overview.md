@@ -1,11 +1,10 @@
 # BrewLite — Kiến trúc hệ thống (Task 3.1)
 
 - **Mã:** T3.1
-- **Phiên bản:** 1.1 — gộp nội dung chi tiết từ bản mô tả kiến trúc v3.0 (Sub-task 31.1) của Kiện Minh (M2)
-- **Ngày:** 2026-11-05 (v1.0) · 2026-11-13 (v1.1)
+- **Phiên bản:** 1.2 — đồng bộ VNPay Sandbox v2.1.0, `PaymentsModule`, `GET /health` kiểm tra DB và cấu trúc thực tế `apps/web/`, `apps/api/`
 - **Người viết:** Hoàng Tịnh (DevOps / Architect) · Kiện Minh (M2) — mục 1.2, 3.6–3.9
-- **Trạng thái:** Draft — chờ nhóm review (hạn 07/11)
-- **Tài liệu liên quan:** `docs/api-contract.md` (v3), `docs/erd/erd_v2.md`, `docs/architecture/adr/README.md` (chỉ mục ADR 001–005), `docs/deployment.md` (T3.2)
+- **Trạng thái:** Accepted — đồng bộ với mã nguồn thực tế
+- **Tài liệu liên quan:** `docs/api-contract.md` (v3.1), `docs/erd/erd_v2.md`, `docs/architecture/adr/README.md` (ADR 001–005), `docs/deployment.md` (T3.2)
 
 ---
 
@@ -13,12 +12,12 @@
 
 BrewLite là ứng dụng đặt cà phê không tiền mặt, gồm hai ứng dụng triển khai độc lập trong một monorepo:
 
-| Thành phần    | Công nghệ                                                               | Thư mục                                 | Vai trò                                                                    |
-| ------------- | ----------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------- |
-| **Web (PWA)** | Next.js 15 (App Router), React 19, TypeScript, TailwindCSS              | `apps/web/`                             | Giao diện khách: menu → chi tiết → giỏ → đặt đơn → thanh toán → lịch sử    |
+| Thành phần    | Công nghệ                                                               | Thư mục                                  | Vai trò                                                                    |
+| ------------- | ----------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------- |
+| **Web (PWA)** | Next.js 15 (App Router), React 19, TypeScript, TailwindCSS              | `apps/web/`                              | Giao diện khách: menu → chi tiết → giỏ → đặt đơn → thanh toán → lịch sử    |
 | **API**       | NestJS 11, TypeScript, Prisma 6, passport-jwt, class-validator, Swagger | `apps/api/`                              | Toàn bộ nghiệp vụ, xác thực, tính giá, đặt đơn, thanh toán, trạng thái đơn |
 | **Database**  | PostgreSQL 16                                                           | `docker-compose.yml`, `apps/api/prisma/` | Lưu trữ bền vững, ràng buộc duy nhất, transaction, khóa dòng               |
-| **Hạ tầng**   | Docker Compose, GitHub Actions                                          | repo gốc, `.github/workflows/`          | Chạy local một lệnh, CI tự động                                            |
+| **Hạ tầng**   | Docker Compose, GitHub Actions                                          | repo gốc, `.github/workflows/`           | Chạy local một lệnh, CI tự động                                            |
 
 **Nguyên tắc cốt lõi:** _Server là Single Source of Truth cho mọi con số tài chính._ Client có thể tính trước để hiển thị, nhưng giá, giảm giá, tổng tiền, điểm thưởng đều do API tính lại từ DB rồi trả về.
 
@@ -51,12 +50,14 @@ BrewLite là ứng dụng đặt cà phê không tiền mặt, gồm hai ứng d
 │  ├─ AuthModule                       register/login, JwtStrategy, JwtAuthGuard, RolesGuard│
 │  ├─ ProductsModule                   GET /products, /products/:id, /toppings, /categories │
 │  ├─ PricingModule                    tính đơn giá & tổng đơn từ DB                        │
-│  ├─ OrdersModule                     POST /orders, OrderStatusService (state machine),    │
-│  │                                   LoyaltyHooksService (award/revoke)                   │
-│  ├─ PromotionsModule                 POST /promotions/validate, evaluate/consumeUsage     │
-│  ├─ LoyaltyModule                    award/revoke điểm thưởng                            │
-│  └─ StockModule                      kiểm soát tồn kho (OCC)                             │
-│  AppController                       GET / (hello), GET /health                          │
+│  ├─ OrdersModule                     POST /orders, GET /orders/me|queue|:id, PATCH status,│
+│  │                                   POST cancel, OrderStatusService, Loyalty/StockHooks  │
+│  ├─ PaymentsModule                   VNPay Sandbox (/payments/vnpay/*), POST /payments    │
+│  │                                   (MockPaymentGateway), POST /payments/simulate        │
+│  ├─ PromotionsModule                 POST /promotions/validate, evaluate/consume/release  │
+│  ├─ LoyaltyModule                    award/revoke điểm thưởng                             │
+│  └─ StockModule                      kiểm soát tồn kho (OCC) + hoàn kho                   │
+│  AppController                       GET / (hello), GET /health (kèm kiểm tra DB)         │
 └───────────────────────────────────────┬──────────────────────────────────────────────────┘
                                         │ TCP 5432 · Prisma Client
                                         ▼
@@ -79,13 +80,13 @@ C4Context
 
     System(brewlite, "Hệ thống BrewLite", "Định giá, khuyến mãi, tồn kho đồng thời, state machine, giao dịch idempotent.")
 
-    System_Ext(mockPayment, "Mock Payment Gateway", "Cổng thanh toán giả lập thẻ/ví, dùng Idempotency-Key.")
+    System_Ext(vnpay, "VNPay Sandbox v2.1.0 (+ Mock Gateway)", "Cổng thanh toán VNPay HMAC-SHA512 cho UI; MockPaymentGateway cho automated test.")
     SystemDb_Ext(postgres, "PostgreSQL", "Users, Products, Categories, Toppings, Orders, OrderItems, Payments, Promotions.")
 
     Rel(customer, brewlite, "Tạo đơn, áp mã, thanh toán", "HTTPS / REST")
     Rel(barista, brewlite, "Cập nhật trạng thái pha chế", "HTTPS")
     Rel(admin, brewlite, "Quản trị menu, mã ưu đãi", "HTTPS / API")
-    Rel(brewlite, mockPayment, "Ủy quyền & chốt giao dịch", "Idempotency-Key")
+    Rel(brewlite, vnpay, "Tạo URL / xác thực IPN & Return (hoặc Mock)", "HTTPS / HMAC-SHA512")
     Rel(brewlite, postgres, "Đọc/ghi ACID (OCC & row lock)", "Prisma (TCP 5432)")
 ```
 
@@ -100,30 +101,32 @@ C4Context
 ```
 apps/web/src/
 ├─ app/
-│  ├─ layout.tsx, page.tsx (menu), providers.tsx (React Query + Toast)
-│  ├─ products/[id]/     chi tiết: chọn size/topping/số lượng
-│  ├─ cart/              giỏ hàng
-│  ├─ checkout/          đặt đơn (được bảo vệ)
-│  ├─ orders/            lịch sử + chi tiết đơn
-│  ├─ login/, register/  xác thực
-├─ components/           Button, Input, Header, SizeSelector, ToppingSelector, EmptyState, StatusBadge
-├─ store/                auth.ts (Zustand persist), cart.ts (persist)
-├─ lib/                  api.ts, types.ts, pricing.ts, format.ts, authSchemas.ts
-├─ hooks/                useToast
-└─ middleware.ts         route guard
+│  ├─ layout.tsx, page.tsx, menu/ (thực đơn), providers.tsx (React Query + Toast), manifest.ts
+│  ├─ products/[id]/          chi tiết: chọn size/topping/số lượng
+│  ├─ cart/                   giỏ hàng
+│  ├─ checkout/               áp mã giảm giá + tạo đơn + chuyển hướng VNPay (bảo vệ bởi middleware)
+│  ├─ orders/                 lịch sử (/orders), chi tiết & polling (/orders/[id]), kết quả VNPay (/orders/vnpay-return)
+│  ├─ barista/                Kanban quầy pha chế 3 cột (polling 10s, BARISTA/ADMIN)
+│  └─ login/, register/       xác thực
+├─ components/                Button, Input, Header, SizeSelector, ToppingSelector, EmptyState, StatusBadge, product/*
+├─ store/                     auth.ts (Zustand persist + cookie), cart.ts (persist)
+├─ lib/                       api.ts, types.ts, pricing.ts, format.ts, auth-schemas.ts, menu-query.ts
+├─ hooks/                     useToast, useProducts, useCategories, useDebouncedValue
+└─ middleware.ts              route guard (/checkout/:path*)
 ```
 
 ### 2.2. State management
 
-| State                             | Công nghệ                       | Lưu trữ                                 | Lý do                                    |
-| --------------------------------- | ------------------------------- | --------------------------------------- | ---------------------------------------- |
-| Dữ liệu từ API (products, orders) | TanStack React Query            | Cache trong bộ nhớ                      | Có retry, refetch, loading/error sẵn     |
-| Phiên đăng nhập                   | Zustand + `persist`             | `localStorage` + cookie `brewlite-auth` | Cần đồng bộ đọc được ở middleware (Edge) |
-| Giỏ hàng                          | Zustand + `persist` (version 1) | `localStorage`                          | Giữ giỏ khi reload; không cần server     |
+| State                             | Công nghệ                       | Lưu trữ                                 | Lý do                                      |
+| --------------------------------- | ------------------------------- | --------------------------------------- | ------------------------------------------ |
+| Dữ liệu từ API (products, orders) | TanStack React Query            | Cache trong bộ nhớ                      | Có retry, refetch, loading/error sẵn       |
+| Phiên đăng nhập                   | Zustand + `persist`             | `localStorage` + cookie `brewlite-auth` | Cần đồng bộ đọc được ở middleware (Edge)   |
+| Giỏ hàng                          | Zustand + `persist` (version 1) | `localStorage`                          | Giữ giỏ khi reload; không cần server       |
+| Phiên checkout tạm                | `sessionStorage`                | `brewlite-checkout:<userId>`            | Lưu `orderKey`, `order` khi redirect VNPay |
 
 ### 2.3. Route guard
 
-`middleware.ts` chỉ chặn **`/checkout`**; `/login` và `/register` bị chặn ngược lại (đã đăng nhập → đẩy về `returnUrl`). Đây là lớp bảo vệ UX; **quyền thực sự nằm ở API** (JwtAuthGuard) — middleware không thay thế được xác thực server.
+`middleware.ts` chỉ chặn **`/checkout/:path*`** (chưa có cookie `brewlite-auth` → redirect `/login?returnUrl=/checkout`). Không chặn `/login` để hỗ trợ chuyển nhanh tài khoản khách ↔ nhân viên quầy. Đây là lớp bảo vệ UX; **quyền thực sự nằm ở API** (`JwtAuthGuard` + `RolesGuard`).
 
 ### 2.4. Hợp đồng với API
 
@@ -136,18 +139,18 @@ apps/web/src/
 
 ### 3.1. Bảng module
 
-| Module       | Controller/Endpoint                                                             | Trách nhiệm chính                                                             | Phụ thuộc                    |
-| ------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------- |
-| `prisma`     | —                                                                               | `PrismaService` dùng chung (`@Global`)                                        | —                            |
-| `auth`       | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`                       | bcrypt, cấp JWT, `JwtStrategy`, `RolesGuard`, `@CurrentUser`                  | prisma                       |
-| `products`   | `GET /products?category=&q=`, `GET /products/:id`                               | Đọc menu, lọc danh mục, tìm không dấu, cờ hết hàng, chi tiết kèm size/topping | prisma                       |
-| `pricing`    | — (nội bộ)                                                                      | Tính `unitPrice`/`lineTotal`/`subtotal` từ DB, bỏ qua giá client              | prisma                       |
-| `promotions` | `POST /promotions/validate`                                                     | Kiểm tra & tính giảm PERCENT/FIXED; `consumeUsage`/`releaseUsage`             | prisma                       |
-| `orders`     | `POST /orders`, `GET /orders/me`, `GET /orders/:id`, `PATCH /orders/:id/status` | Tạo đơn transaction + idempotency; `OrderStatusService` (state machine); hook điểm thưởng/tồn kho | pricing, promotions, loyalty, stock |
-| `payments`   | `POST /payments`                                                                | Thanh toán thẻ/ví qua Mock Gateway; `Idempotency-Key` + `requestHash` (mục 3.7) | orders (status), stock       |
-| `loyalty`    | — (hook)                                                                        | `award`/`revoke` điểm, chống cộng đôi                                         | prisma                       |
-| `stock`      | (nội bộ)                                                                        | Trừ/hoàn tồn kho bằng optimistic locking                                      | prisma                       |
-| `common`     | —                                                                               | `HttpExceptionFilter`, `RequestLoggingMiddleware`, DTO lỗi                    | —                            |
+| Module       | Controller/Endpoint                                                                                                                     | Trách nhiệm chính                                                                                                       | Phụ thuộc                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `prisma`     | —                                                                                                                                       | `PrismaService` dùng chung (`@Global`)                                                                                  | —                                     |
+| `auth`       | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`                                                                               | bcrypt, cấp JWT, `JwtStrategy`, `RolesGuard`, `@CurrentUser`                                                            | prisma                                |
+| `products`   | `GET /products?category=&q=`, `GET /products/:id`, `GET /categories`, `GET /toppings`                                                   | Đọc menu, lọc danh mục, tìm không dấu, cờ `inStock`, chi tiết kèm size                                                  | prisma                                |
+| `pricing`    | — (nội bộ)                                                                                                                              | Tính `unitPrice`/`lineTotal`/`subtotal` từ DB, bỏ qua giá client                                                        | prisma                                |
+| `promotions` | `POST /promotions/validate`                                                                                                             | Kiểm tra & tính giảm PERCENT/FIXED; `consumeUsage`/`releaseUsage`                                                       | prisma                                |
+| `orders`     | `POST /orders`, `GET /orders/me`, `GET /orders/queue`, `GET /orders/:id`, `PATCH /orders/:id/status`, `POST /orders/:id/cancel`         | Tạo đơn transaction + idempotency; `OrderStatusService` (state machine); `LoyaltyHooksService`, `StockHooksService`     | pricing, promotions, loyalty, stock   |
+| `payments`   | `POST /payments/vnpay/create-url`, `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return`, `POST /payments`, `POST /payments/simulate` | Thanh toán VNPay Sandbox v2.1.0 (`VnpayService`) + Mock Gateway (`PaymentsService` + `Idempotency-Key` + `requestHash`) | orders (`OrderStatusService`), prisma |
+| `loyalty`    | — (hook)                                                                                                                                | `award`/`revoke` điểm, chống cộng đôi                                                                                   | prisma                                |
+| `stock`      | (nội bộ)                                                                                                                                | Trừ/hoàn tồn kho bằng optimistic locking                                                                                | prisma                                |
+| `common`     | —                                                                                                                                       | `HttpExceptionFilter`, `RequestLoggingMiddleware`, DTO lỗi                                                              | —                                     |
 
 ### 3.2. Luồng tạo đơn (tóm tắt)
 
@@ -161,9 +164,10 @@ Client ──POST /orders (Bearer, Idempotency-Key?, promoCode?)──▶ Orders
      c. PromotionsService      evaluate (PROMO_* nếu sai)
      d. $transaction
           Order + OrderItem + OrderItemTopping
-          promo.usedCount (updateMany có điều kiện)
+          StockService.reserve(tx, items) (OCC, retry tối đa 3 lần)
+          PromotionsService.consumeUsage(tx, promo) (updateMany có điều kiện)
      e. P2002 khi đua ─▶ tra lại ─▶ 200 replayed | 409
-  → 201 { orderId, code, status: PENDING, subtotal, discount, promoCode, total, items }
+  → 201 { orderId, code, status: PENDING, subtotal, discount, promoCode, total, items, createdAt }
 ```
 
 Chi tiết quyết định: **ADR-005**; tính toàn vẹn thanh toán/kho: **ADR-003**.
@@ -188,26 +192,29 @@ Trường `code` chỉ xuất hiện với lỗi nghiệp vụ (`PROMO_*`, `INVA
 
 ### 3.4. Cấu hình (biến môi trường)
 
-| Biến                              | Ví dụ                                                           | Dùng ở                 |
-| --------------------------------- | --------------------------------------------------------------- | ---------------------- |
-| `DATABASE_URL`                    | `postgresql://brewlite:…@localhost:5432/brewlite?schema=public` | Prisma                 |
-| `JWT_SECRET`                      | chuỗi ≥ 32 ký tự                                                | AuthModule/JwtStrategy |
-| `PORT`                            | `3001`                                                          | main.ts                |
-| `CORS_ORIGIN`                     | `http://localhost:3000` (nhiều giá trị cách dấu phẩy)           | main.ts                |
-| `THROTTLE_TTL` / `THROTTLE_LIMIT` | `60` / `100`                                                    | ThrottlerModule        |
-| `NEXT_PUBLIC_API_URL`             | `http://localhost:3001`                                         | Frontend               |
+| Biến                               | Ví dụ                                                                           | Dùng ở                  |
+| ---------------------------------- | ------------------------------------------------------------------------------- | ----------------------- |
+| `DATABASE_URL`                     | `postgresql://brewlite:…@localhost:5432/brewlite?schema=public`                 | Prisma                  |
+| `JWT_SECRET`                       | chuỗi ≥ 32 ký tự                                                                | AuthModule/JwtStrategy  |
+| `PORT`                             | `3001`                                                                          | main.ts                 |
+| `CORS_ORIGIN`                      | `http://localhost:3000` (nhiều giá trị cách dấu phẩy)                           | main.ts                 |
+| `THROTTLE_TTL` / `THROTTLE_LIMIT`  | `60` / `100`                                                                    | ThrottlerModule         |
+| `VNP_TMN_CODE` / `VNP_HASH_SECRET` | Mã merchant & secret VNPay Sandbox                                              | VnpayService            |
+| `VNP_URL` / `VNP_RETURN_URL`       | `https://sandbox.vnpayment.vn/...`, `http://localhost:3000/orders/vnpay-return` | VnpayService            |
+| `BUILD_VERSION`                    | `1.0.0` (hoặc commit SHA)                                                       | AppController (/health) |
+| `NEXT_PUBLIC_API_URL`              | `http://localhost:3001`                                                         | Frontend                |
 
 `.env.example` ở gốc, `apps/api/.env.example`, `apps/web/.env.example` — **không commit giá trị thật**.
 
 ### 3.5. Quan sát & vận hành (Observability)
 
-| Hạng mục     | Hiện có                                                                               |
-| ------------ | ------------------------------------------------------------------------------------- |
-| Health check | `GET /health` → `{ status, timestamp, uptime, service }`; dùng bởi Docker healthcheck |
-| Request ID   | Middleware sinh `X-Request-Id`, trả lại header, đưa vào body lỗi                      |
-| Logging      | `RequestLoggingMiddleware` log method, url, status, thời gian, requestId              |
-| API docs     | Swagger `/api-docs` (tag Auth, Products, Orders, Promotions, Health)                  |
-| Hiệu năng    | `scripts/perf/*` + `docs/perf-report.md` (autocannon)                                 |
+| Hạng mục     | Hiện có                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Health check | `GET /health` → `{ status, timestamp, uptime, service, database, version }` (chạy `SELECT 1`, trả 503 khi DB lỗi) |
+| Request ID   | Middleware sinh `X-Request-Id`, trả lại header, đưa vào body lỗi                                                  |
+| Logging      | `RequestLoggingMiddleware` log method, url, status, thời gian, requestId                                          |
+| API docs     | Swagger `/api-docs` (tag Auth, Products, Orders, Payments, Promotions, Health)                                    |
+| Hiệu năng    | `scripts/perf/*` + `docs/perf-report.md` (autocannon)                                                             |
 
 ### 3.6. Phân tầng trong backend (Modular Monolith 3 lớp)
 
@@ -226,11 +233,11 @@ graph TD
         AuthServ[AuthService: bcrypt salt=10, JWT]
         ProdServ[ProductsService: catalog, sizes, toppings]
         PriceServ[PricingService: Single Source of Truth]
-        OrderServ[OrdersService: tạo đơn, snapshot]
+        OrderServ[OrdersService: tạo đơn, hủy đơn, snapshot]
         StatusServ[OrderStatusService: FSM 7 trạng thái, FOR UPDATE, hooks]
-        PayServ[PaymentsService: Idempotency-Key, requestHash, Mock Gateway]
+        PayServ[PaymentsService + VnpayService: VNPay Sandbox & Mock Idempotency]
         PromoServ[PromotionsService: PERCENT/FIXED]
-        StockServ[StockService: OCC qua version]
+        StockServ[StockService: OCC qua version + release]
     end
 
     subgraph "Tier 3: Data Access"
@@ -241,9 +248,9 @@ graph TD
 
     Client -->|HTTP REST + JSON| Route --> Pipes --> Guards --> Controllers
     Controllers --> AuthServ & ProdServ & OrderServ & PayServ & PromoServ
-    OrderServ --> PriceServ & PromoServ & TxInteractive
-    PayServ --> StatusServ & StockServ & TxInteractive
-    StatusServ -->|FOR UPDATE + cập nhật status| TxInteractive
+    OrderServ --> PriceServ & PromoServ & StockServ & StatusServ & TxInteractive
+    PayServ --> StatusServ & TxInteractive
+    StatusServ -->|FOR UPDATE + cập nhật status + hooks| TxInteractive
     StockServ -->|UPDATE WHERE version = v| TxInteractive
     TxInteractive --> PrismaServ --> DB
     Filters -.->|JSON lỗi 4xx/5xx| Client
@@ -251,62 +258,60 @@ graph TD
 
 Nguyên tắc: **Zero Client Trust** — `PricingService` tự đọc giá gốc từ DB, bỏ qua mọi giá client gửi; `OrdersService` lưu snapshot bất biến (`OrderItem`, `OrderItemTopping`) ở trạng thái `PENDING`. Auth: JWT HS256 hạn 1 giờ, 3 vai trò `CUSTOMER` · `BARISTA` · `ADMIN`.
 
-### 3.7. Thanh toán idempotent (`PaymentsModule`)
+### 3.7. Thanh toán (`PaymentsModule`: VNPay Sandbox & Mock Idempotent)
 
-- Bắt buộc header `Idempotency-Key` (UUID v4); thanh toán `CARD` hoặc `WALLET` qua Mock Gateway.
-- `requestHash = sha256(orderId|method|cardLast4)`:
-  - key trùng + hash khớp → trả kết quả cũ (**200**, replay);
-  - key trùng + hash lệch → **422** (tái sử dụng key cho giao dịch khác);
-  - key mới → xử lý, gọi `OrderStatusService.transition(..., PAID)` trong transaction → **201**.
+- **Luồng UI chính (VNPay Sandbox v2.1.0):** `POST /payments/vnpay/create-url` ký HMAC-SHA512 → redirect sang VNPay → `GET /payments/vnpay/ipn` và `GET /payments/vnpay/return` xác thực checksum, khóa `Order FOR UPDATE`, chống ghi đúp bằng `idempotencyKey` tất định (`vnpay_{orderId}_{txNo}_{responseCode}`), rồi chuyển trạng thái đơn qua `OrderStatusService.transition`.
+- **Luồng Mock nội bộ (`POST /payments` cho automated test/Swagger):**
+  - Bắt buộc header `Idempotency-Key` (UUID v4); `requestHash = sha256(userId|orderId|method|cardLast4)`.
+  - Key trùng + hash khớp → trả kết quả cũ (**200**, `Idempotent-Replayed: true`); hash lệch → **422** (`IDEMPOTENCY_KEY_REUSED`).
+  - Key mới → khóa dòng `Order FOR UPDATE`, gọi `MockPaymentGateway.charge()`, ghi bản ghi `Payment`, rồi gọi `OrderStatusService.transition(tx, orderId, PAID | PAYMENT_FAILED)` trong cùng transaction → **201**.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Next.js Client
+    actor Client as Test Client / Swagger
     participant Ctrl as PaymentsController
     participant Serv as PaymentsService
-    participant StatusServ as OrderStatusService
     participant DB as PostgreSQL (Prisma tx)
-    participant Gateway as Mock Payment Gateway
+    participant Gateway as MockPaymentGateway
+    participant StatusServ as OrderStatusService
 
-    Client->>Ctrl: POST /payments (Idempotency-Key, { orderId, method, cardLast4 })
-    Ctrl->>Serv: processPayment(key, dto)
-    Serv->>Serv: requestHash = sha256(orderId|method|cardLast4)
+    Client->>Ctrl: POST /payments (Idempotency-Key, { orderId, method, cardNumber? })
+    Ctrl->>Serv: create(userId, dto, idempotencyKey)
+    Serv->>Serv: requestHash = sha256(userId|orderId|method|cardLast4)
+    Serv->>DB: BEGIN ($transaction) + SELECT Order FOR UPDATE
     Serv->>DB: payment.findUnique({ idempotencyKey })
 
     alt Key đã tồn tại
         alt requestHash khớp
-            Serv-->>Client: 200 OK (kết quả cũ)
+            Serv-->>Client: 200 OK + Idempotent-Replayed: true
         else requestHash lệch
-            Serv-->>Client: 422 Idempotency-Key đã dùng cho giao dịch khác
+            Serv-->>Client: 422 IDEMPOTENCY_KEY_REUSED
         end
     else Key mới
-        Serv->>DB: BEGIN ($transaction)
-        Serv->>StatusServ: transition(tx, orderId, PAID)
-        StatusServ->>DB: SELECT ... FROM "Order" WHERE id = :id FOR UPDATE
-        StatusServ->>StatusServ: assertTransition(order.status, PAID)
-        Serv->>Gateway: authorizeAndCharge({ amount, method, cardLast4 })
-        Gateway-->>Serv: SUCCESS / FAILED
+        Serv->>Gateway: charge({ method, cardNumber })
+        Gateway-->>Serv: succeeded / failureReason
         Serv->>DB: payment.create({ idempotencyKey, orderId, amount, status, requestHash })
+        Serv->>StatusServ: transition(tx, orderId, PAID | PAYMENT_FAILED)
         Serv->>DB: COMMIT
         Serv-->>Client: 201 Created
     end
 ```
 
-Sơ đồ UML chính thức (PlantUML) của luồng checkout: [`docs/diagrams/sequence-checkout.puml`](../diagrams/sequence-checkout.puml).
+Sơ đồ UML chính thức (PlantUML) của luồng checkout VNPay: [`docs/diagrams/sequence-checkout.puml`](../diagrams/sequence-checkout.puml).
 
 ### 3.8. Tồn kho đồng thời — Optimistic Concurrency Control (`StockModule`)
 
-Không dùng `FOR UPDATE` trên `Product` để không chặn luồng xem menu:
+Không dùng `FOR UPDATE` trên `Product` để không chặn luồng xem menu. Việc trừ kho (`StockService.reserve`) chạy **trong transaction tạo đơn `POST /orders`**:
 
-1. Đọc tự do: `prisma.product.findUnique({ where: { id } })`.
+1. Đọc tự do: `tx.product.findUnique({ where: { id }, select: { stock: true, version: true } })`.
 2. Ghi có điều kiện:
    ```sql
    UPDATE "Product"
    SET "stock" = "stock" - :qty, "version" = "version" + 1
    WHERE "id" = :productId AND "version" = :currentVersion AND "stock" >= :qty;
    ```
-3. `affectedRows === 1` → thành công; `0` → có tiến trình khác chen vào hoặc hết hàng → retry có backoff, cuối cùng trả **409**.
+3. `count === 1` → thành công; `0` → nếu `stock < qty` trả `409 OUT_OF_STOCK` ngay, nếu do xung đột `version` thì retry tối đa **3 lần** trước khi ném `409 OUT_OF_STOCK` (kèm `productId`).
 
 ### 3.9. State machine đơn hàng (`OrderStatusService`)
 
@@ -316,30 +321,31 @@ Không dùng `FOR UPDATE` trên `Product` để không chặn luồng xem menu:
 stateDiagram-v2
     [*] --> PENDING: POST /orders
     PENDING --> PAID: Thanh toán thành công
-    PENDING --> PAYMENT_FAILED: Gateway từ chối
-    PENDING --> CANCELLED: Khách hủy
+    PENDING --> PAYMENT_FAILED: Gateway từ chối / khách hủy trên cổng
+    PENDING --> CANCELLED: Khách / nhân viên hủy
+    PAYMENT_FAILED --> PENDING: Thử lại thanh toán
     PAYMENT_FAILED --> PAID: Thử lại thành công
     PAYMENT_FAILED --> PAYMENT_FAILED: Thử lại thất bại
-    PAYMENT_FAILED --> CANCELLED: Hết hạn / khách hủy
+    PAYMENT_FAILED --> CANCELLED: Khách / nhân viên hủy
     PAID --> PREPARING: Barista nhận đơn
-    PAID --> CANCELLED: Quán hủy (hết nguyên liệu)
+    PAID --> CANCELLED: Khách / quán hủy trước khi pha
     PREPARING --> READY: Pha xong
     READY --> COMPLETED: Khách nhận món
     COMPLETED --> [*]
     CANCELLED --> [*]
 ```
 
-| Từ (`from`)        | Đến hợp lệ (`to`)                     | Tác nhân                   | Hook                                                         |
-| ------------------ | ------------------------------------- | -------------------------- | ------------------------------------------------------------ |
-| `PENDING`          | `PAID`, `PAYMENT_FAILED`, `CANCELLED` | Khách / cổng thanh toán    | Vào `PAID`: cộng điểm (`LoyaltyService`)                     |
-| `PAYMENT_FAILED`   | `PAID`, `PAYMENT_FAILED`, `CANCELLED` | Khách / cổng thanh toán    | Vào `PAID`: cộng điểm; ghi nhận lý do thất bại               |
-| `PAID`             | `PREPARING`, `CANCELLED`              | Barista / quản lý          | Vào `CANCELLED`: hoàn kho (`StockService`) + thu hồi điểm    |
-| `PREPARING`        | `READY`                               | Barista                    | —                                                            |
-| `READY`            | `COMPLETED`                           | Khách / nhân viên quầy     | Đóng đơn                                                     |
-| `COMPLETED`        | _(kết thúc)_                          | —                          | Mọi chuyển tiếp → 409                                        |
-| `CANCELLED`        | _(kết thúc)_                          | —                          | Mọi chuyển tiếp → 409                                        |
+| Từ (`from`)      | Đến hợp lệ (`to`)                                | Tác nhân                   | Hook                                                                                    |
+| ---------------- | ------------------------------------------------ | -------------------------- | --------------------------------------------------------------------------------------- |
+| `PENDING`        | `PAID`, `PAYMENT_FAILED`, `CANCELLED`            | Khách / cổng thanh toán    | Vào `PAID`: cộng điểm (`LoyaltyService.award`)                                          |
+| `PAYMENT_FAILED` | `PENDING`, `PAID`, `PAYMENT_FAILED`, `CANCELLED` | Khách / cổng thanh toán    | Vào `PAID`: cộng điểm; vào `CANCELLED`: hoàn kho + hoàn lượt mã                         |
+| `PAID`           | `PREPARING`, `CANCELLED`                         | Barista / Khách (hủy)      | Vào `CANCELLED`: hoàn kho (`StockService.release`), thu hồi điểm (`revoke`), `REFUNDED` |
+| `PREPARING`      | `READY`                                          | Barista                    | Không cho hủy từ giai đoạn này                                                          |
+| `READY`          | `COMPLETED`                                      | Nhân viên quầy (`BARISTA`) | Đóng đơn                                                                                |
+| `COMPLETED`      | _(kết thúc)_                                     | —                          | Mọi chuyển tiếp → 409                                                                   |
+| `CANCELLED`      | _(kết thúc)_                                     | —                          | Mọi chuyển tiếp → 409                                                                   |
 
-Toàn bộ 49 cặp (7 × 7) được kiểm thử trong `order-state-machine.spec.ts`. Enum liên quan (`OrderStatus`, `PaymentStatus` = `SUCCEEDED | FAILED | REFUNDED`, `DiscountType` = `PERCENT | FIXED`) và ERD: xem `prisma/schema.prisma` và `docs/erd/erd_v2.md`. Quyết định kiến trúc tương ứng: **ADR-003**.
+Toàn bộ 49 cặp (7 × 7) được kiểm thử trong `apps/api/src/orders/order-state-machine.spec.ts`. Enum liên quan (`OrderStatus`, `PaymentStatus` = `SUCCEEDED | FAILED | REFUNDED`, `DiscountType` = `PERCENT | FIXED`) và ERD: xem `apps/api/prisma/schema.prisma` và `docs/erd/erd_v2.md`. Quyết định kiến trúc tương ứng: **ADR-003**.
 
 **Khuyến mãi (`PromotionsModule`):** `PERCENT` (có trần `maxDiscount`) hoặc `FIXED`; điều kiện `isActive`, `startsAt ≤ now ≤ endsAt`, `minOrder`, `usedCount < usageLimit`; tăng `usedCount` nguyên tử bằng `updateMany` có điều kiện.
 
@@ -410,19 +416,19 @@ Luồng CD (`.github/workflows/cd.yml`): `tag v*.*.*` → verify → build 2 ima
 
 ## 6. Truy vết
 
-| Thành phần trong tài liệu           | Mã nguồn                                                                                      |
-| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| Thành phần trong tài liệu           | Mã nguồn                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Bootstrap, CORS, Helmet, Validation | `apps/api/src/main.ts`                                                                         |
 | Module graph                        | `apps/api/src/app.module.ts`                                                                   |
 | Auth & phân quyền                   | `apps/api/src/auth/**`                                                                         |
 | Đơn hàng & state machine            | `apps/api/src/orders/**`                                                                       |
 | Khuyến mãi                          | `apps/api/src/promotions/**`                                                                   |
-| Điểm thưởng                         | `apps/api/src/loyalty/**`, `apps/api/src/orders/loyalty-hooks.service.ts`                       |
+| Điểm thưởng                         | `apps/api/src/loyalty/**`, `apps/api/src/orders/loyalty-hooks.service.ts`                      |
 | Tồn kho                             | `apps/api/src/stock/**`                                                                        |
-| Schema & migration                  | `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/**`                                |
-| FE routing & guard                  | `apps/web/src/middleware.ts`, `apps/web/src/app/**`                                           |
-| FE state                            | `apps/web/src/store/**`                                                                       |
-| FE API client                       | `apps/web/src/lib/api.ts`                                                                     |
+| Schema & migration                  | `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/**`                               |
+| FE routing & guard                  | `apps/web/src/middleware.ts`, `apps/web/src/app/**`                                            |
+| FE state                            | `apps/web/src/store/**`                                                                        |
+| FE API client                       | `apps/web/src/lib/api.ts`                                                                      |
 | Hạ tầng                             | `docker-compose.yml`, `apps/api/Dockerfile`, `apps/web/Dockerfile`, `.github/workflows/ci.yml` |
 
 ---

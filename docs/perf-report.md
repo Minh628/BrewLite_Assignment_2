@@ -54,12 +54,11 @@ p95 của cả GET /products và POST /orders thấp hơn ngưỡng 500 ms hơn 
 ```bash
 # 1. Database riêng cho lần đo (POST /orders tạo đơn thật)
 export DATABASE_URL=postgresql://brewlite:brewlite@localhost:5432/brewlite_perf?schema=public
-npx prisma migrate deploy --schema backend/prisma/schema.prisma
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
 npm run db:seed
 
 # 2. Backend production, tắt chặn rate-limit cho lần đo
-#    Lưu ý: backend/tsconfig.tsbuildinfo đang được commit nên `nest build` có thể bỏ qua file mới và
-#    dist/ thiếu module (lỗi "Cannot find module"); khi đó xóa file đó rồi build lại.
+#    Lưu ý: nếu `nest build` bỏ qua file mới do cache cũ, xóa apps/api/tsconfig.tsbuildinfo rồi build lại.
 npm run build --workspace @brewlite/backend
 THROTTLE_LIMIT=1000000 NODE_ENV=production npm run start --workspace @brewlite/backend
 

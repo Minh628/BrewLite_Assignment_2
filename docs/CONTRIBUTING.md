@@ -8,18 +8,20 @@
 ## 1. Cấu trúc repo
 
 ```
-BrewLite/
-├─ frontend/        Next.js 15 (PWA) — workspace @brewlite/frontend
-├─ backend/         NestJS 11 + Prisma   — workspace @brewlite/backend
-│  ├─ prisma/       schema.prisma, migrations/, seed.ts
-│  └─ src/          các module: auth, products, pricing, orders,
+BrewLite_Assignment_2/
+├─ apps/
+│  ├─ web/          Next.js 15 (PWA) — workspace @brewlite/frontend
+│  └─ api/          NestJS 11 + Prisma — workspace @brewlite/backend
+│     ├─ prisma/    schema.prisma, migrations/, seed.ts
+│     └─ src/       các module: auth, products, pricing, orders,
 │                   promotions, loyalty, stock, payments, common
+├─ tests/           Jest unit, integration & e2e specs
 ├─ docs/            tài liệu, sơ đồ, ADR, tài liệu nộp
-├─ scripts/         đo hiệu năng (autocannon)
-└─ .github/         CI workflow + PR template
+├─ scripts/         đo hiệu năng (autocannon), render_puml, convert_demo_mp4
+└─ .github/         CI/CD workflows (ci.yml, cd.yml) + PR template
 ```
 
-Quản lý bằng **npm workspaces**: một `package-lock.json` ở gốc. Lý do chọn monorepo (và vì sao không dùng `apps/*`) xem [ADR-001](docs/architecture/adr/001-monorepo.md).
+Quản lý bằng **npm workspaces**: một `package-lock.json` ở gốc. Xem chi tiết quyết định kiến trúc tại [ADR-001](./architecture/adr/001-monorepo.md).
 
 ---
 

@@ -1,51 +1,38 @@
-# ADR 001: Monorepo npm workspaces với hai workspace `frontend` và `backend`
+# ADR 001: Monorepo npm workspaces với hai workspace `apps/web` và `apps/api`
 
 - **Mã định danh:** ADR-001
-- **Trạng thái:** Accepted
-- **Ngày quyết định:** 2026-11-05
+- **Trạng thái:** Accepted (Amended — đã chuẩn hóa thư mục sang `apps/web` và `apps/api` khớp Assignment 2 §4.1)
+- **Ngày quyết định:** 2026-11-05 (Cập nhật chuẩn hóa cấu trúc `apps/*`)
 - **Người đề xuất:** Hoàng Tịnh (DevOps / Architect)
-- **Phạm vi ảnh hưởng:** Toàn repo (`package.json`, `frontend/`, `backend/`, `docs/`, `.github/workflows/`)
+- **Phạm vi ảnh hưởng:** Toàn repo (`package.json`, `apps/web/`, `apps/api/`, `tests/`, `docs/`, `.github/workflows/`)
 
 ---
 
 ## 1. Bối cảnh (Context)
 
-BrewLite gồm một PWA Next.js và một API NestJS, cùng chia sẻ: phiên bản Node, biến môi trường, quy ước commit, Prettier và các script CI. Nhóm có 5 người, deadline ngắn, phải chạy được toàn hệ thống bằng **một lệnh** (`docker compose up`) theo yêu cầu Assignment 2.
+BrewLite gồm một PWA Next.js (`@brewlite/frontend`) và một API NestJS (`@brewlite/backend`), cùng chia sẻ phiên bản Node, quy ước commit, Prettier, Husky/lint-staged và pipeline CI/CD. Nhóm phải chạy được toàn hệ thống bằng **một lệnh** (`docker compose up --build`) và tuân thủ cấu trúc gợi ý `apps/web`, `apps/api` của Assignment 2 §4.1.
 
-Các phương án cần cân nhắc:
+Các phương án cân nhắc:
 
 1. **Hai repo riêng** (`brewlite-web`, `brewlite-api`).
-2. **Monorepo nhiều package con** (`apps/web`, `apps/api`, `packages/shared`).
-3. **Monorepo npm workspaces phẳng** (`frontend/`, `backend/`) — phương án hiện tại.
-
-Ràng buộc thực tế:
-
-- Chủ yếu là TypeScript ở cả hai phía, có chung khái niệm miền (`Product`, `Order`, `Promotion`) và một số quy tắc giá.
-- Repo đã có `package.json` gốc dùng `workspaces: ["frontend", "backend"]` và script `dev`, `build`, `test`, `lint` chạy song song/tuần tự cho cả hai.
-- CI đang chạy theo `working-directory: backend` và `frontend`, không dùng Turborepo/Nx.
+2. **Monorepo npm workspaces** với `apps/web/`, `apps/api/` và thư mục `tests/` dùng chung — không dùng thêm Turborepo/Nx để giữ cấu hình gọn nhẹ.
 
 ---
 
 ## 2. Quyết định (Decision)
 
-**Giữ monorepo npm workspaces phẳng với hai workspace `@brewlite/frontend` và `@brewlite/backend`.**
+**Sử dụng monorepo npm workspaces với hai workspace `apps/web` (`@brewlite/frontend`) và `apps/api` (`@brewlite/backend`), kèm thư mục `tests/` ở gốc cho Jest unit/integration/e2e.**
 
-Cụ thể:
+| Hạng mục         | Quyết định                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| Package manager  | npm (Node 20+/22+), dùng `workspaces: ["apps/web", "apps/api"]` ở `package.json` gốc                  |
+| Cấu trúc         | `apps/web/` (Next.js 15), `apps/api/` (NestJS 11 + Prisma), `tests/`, `docs/`, `scripts/`, `.github/` |
+| Lockfile         | Một `package-lock.json` duy nhất ở gốc                                                                |
+| Script điều phối | `npm run dev`, `build`, `test`, `lint`, `db:*` ở gốc gọi `--workspace`                                |
+| CI/CD            | `.github/workflows/ci.yml` và `cd.yml` đặt `working-directory: apps/api` và `apps/web`                |
+| Không dùng       | Turborepo, Nx, pnpm, Yarn PnP                                                                         |
 
-| Hạng mục         | Quyết định                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| Package manager  | npm (đi kèm Node 20+), dùng `workspaces` gốc                                         |
-| Cấu trúc         | `frontend/` (Next.js), `backend/` (NestJS + Prisma), `docs/`, `scripts/`, `.github/` |
-| Lockfile         | Một `package-lock.json` duy nhất ở gốc                                               |
-| Script điều phối | `npm run dev`, `build`, `test`, `lint` ở gốc gọi `--workspace`                       |
-| CI               | Một workflow `.github/workflows/ci.yml`, mỗi job đặt `working-directory` riêng       |
-| Không dùng       | Turborepo, Nx, pnpm, Yarn PnP                                                        |
-
-Lý do **không** đổi sang `apps/web` + `apps/api`:
-
-- Assignment 2 §4.1 mô tả layout `apps/*`, nhưng code, CI, Dockerfile và tài liệu hiện có đều tham chiếu `backend/` và `frontend/` ở hàng chục chỗ.
-- Việc đổi tên lúc này chỉ mang tính hình thức, phá vỡ lịch sử commit và CI đang xanh — rủi ro cao, lợi ích bằng 0 trong 10 ngày còn lại.
-- Quy ước `feature/<task-code>-<slug>` và PR `[T<x.y>]` vẫn được giữ nguyên; chỉ khác tên thư mục.
+> **Lịch sử cập nhật:** Giai đoạn Sprint 1–3 ban đầu repo dùng tên phẳng `frontend/` và `backend/`; sau đó nhóm đã thực hiện migrate đồng bộ sang `apps/web/` và `apps/api/` cùng toàn bộ `docker-compose.yml`, `ci.yml`, `cd.yml` và `package.json` để khớp 100% chuẩn Assignment 2 §4.1.
 
 ---
 
@@ -53,31 +40,24 @@ Lý do **không** đổi sang `apps/web` + `apps/api`:
 
 ### 3.1. Điểm tích cực (Pros)
 
-- **Một lệnh cho toàn hệ thống:** `npm run build`, `npm run test`, `npm run lint` chạy đúng cả hai phía — giảm lỗi "quên chạy phía kia".
-- **Chia sẻ phiên bản:** một `node_modules` gốc nhờ hoisting; tránh lệch phiên bản TypeScript/ESLint giữa web và api.
-- **Đồng bộ thay đổi xuyên tầng:** một PR có thể sửa cả API contract và client trong cùng commit, review được toàn cảnh.
-- **CI đơn giản:** một file workflow, không cần tổng hợp nhiều repo; cache `npm` theo `package-lock.json` gốc.
-- **Docker:** `docker-compose.yml` build được hai image từ cùng ngữ cảnh build.
+- **Một lệnh cho toàn hệ thống:** `npm run build`, `npm run test`, `npm run lint` kiểm tra cả hai phía.
+- **Khớp chuẩn Assignment 2:** Người chấm dễ định vị mã nguồn (`apps/web`, `apps/api`, `tests`, `docs`).
+- **Chia sẻ phiên bản & đồng bộ xuyên tầng:** Một `package-lock.json` gốc, sửa API contract và FE client trong cùng một PR.
+- **CI/Docker gọn:** Một workflow CI chạy song song job `backend` (`apps/api`) và `frontend` (`apps/web`); `docker-compose.yml` build trực tiếp từ `./apps/api` và `./apps/web`.
 
 ### 3.2. Đánh đổi (Cons & Mitigations)
 
-| Đánh đổi                                                         | Giảm thiểu                                                                                |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Job CI chạy dư khi chỉ sửa docs (path không đổi)                 | Thêm `paths-ignore: ['docs/**', '**/*.md']` khi cần tối ưu                                |
-| `npm install` gốc cài cả hai bộ dependency → chậm hơn repo riêng | Bật cache `actions/setup-node` với `cache: npm`; chỉ cài `--workspace` khi job độc lập    |
-| Không có ranh giới import cứng giữa FE và BE                     | Quy ước: FE không import thẳng `backend/src`; dùng hợp đồng HTTP (`docs/api-contract.md`) |
-| Hoisting có thể che giấu dependency "mồ côi"                     | Bật `no-extraneous-dependencies` (ESLint) nếu cần siết                                    |
-| Phiên bản dependency cần thống nhất giữa hai workspace           | Chấp nhận song song phiên bản chính (Nest 11 dùng TS 5.x, Next 15 dùng TS 5.x)            |
-
-### 3.3. Việc cần làm khi thay đổi
-
-- Thêm workspace mới → khai báo trong `workspaces` gốc + thêm job CI.
-- Đổi tên thư mục → phải sửa đồng thời `docker-compose.yml`, Dockerfile, `ci.yml`, tất cả `npm run ... --workspace`, và tài liệu; **shipper phải làm vào đầu Sprint**, không làm sát deadline.
+| Đánh đổi                                                         | Giảm thiểu                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `npm ci` ở gốc cài cả hai bộ dependency                          | Bật cache `actions/setup-node` với `cache-dependency-path: package-lock.json`                    |
+| Không có shared types package giữa FE và BE                      | Giữ ranh giới rõ bằng hợp đồng HTTP (`docs/api-contract.md` + `apps/web/src/lib/types.ts`)       |
+| Đổi đường dẫn thư mục yêu cầu cập nhật đồng bộ tài liệu & script | Đã rà soát và cập nhật đồng bộ `docker-compose.yml`, `ci.yml`, `cd.yml`, `package.json`, `docs/` |
 
 ---
 
 ## 4. Tham chiếu
 
-- `package.json` (gốc) — định nghĩa `workspaces` và script điều phối.
-- `.github/workflows/ci.yml` — hai job `backend` và `frontend`, mỗi job đặt `working-directory`.
-- ADR-002 — chọn PostgreSQL; ADR-003 — state machine/idempotency; ADR-004 — JWT stateless.
+- `package.json` (gốc) — `workspaces: ["apps/web", "apps/api"]` và các script điều phối.
+- `.github/workflows/ci.yml`, `.github/workflows/cd.yml` — `working-directory: apps/api` / `apps/web`.
+- `docker-compose.yml` — `build: ./apps/api`, `build: ./apps/web`.
+- ADR-002 (PostgreSQL + Prisma), ADR-003 (State machine & idempotency), ADR-004 (JWT), ADR-005 (Orders idempotency).

@@ -38,7 +38,7 @@ Trong Sprint 3 của dự án BrewLite (Hệ thống đặt cà phê không ti�
 1. **Cấu trúc State Machine thuần túy (`order-state-machine.ts`):**
    - Định nghĩa ma trận các bước chuyển đổi hợp lệ (`TRANSITIONS` Map):
      - `PENDING` $\rightarrow$ `PAID`, `PAYMENT_FAILED`, `CANCELLED`
-     - `PAYMENT_FAILED` $\rightarrow$ `PAID`, `PAYMENT_FAILED` (thử lại thất bại), `CANCELLED`
+     - `PAYMENT_FAILED` $\rightarrow$ `PENDING` (thử lại thanh toán), `PAID`, `PAYMENT_FAILED` (thử lại thất bại), `CANCELLED`
      - `PAID` $\rightarrow$ `PREPARING`, `CANCELLED`
      - `PREPARING` $\rightarrow$ `READY`
      - `READY` $\rightarrow$ `COMPLETED`
@@ -60,40 +60,37 @@ Trong Sprint 3 của dự án BrewLite (Hệ thống đặt cà phê không ti�
      SELECT id, status, "userId", total FROM "Order" WHERE id = $1 FOR UPDATE;
      ```
      Điều này đảm bảo tại một thời điểm chỉ có duy nhất 1 tiến trình được thay đổi trạng thái của đơn hàng đó.
-   - **Kích hoạt Hook đồng bộ trong Transaction:**
-     - Khi vào `PAID`: Kích hoạt Hook tích lũy điểm thưởng thành viên (`LoyaltyService.awardPoints`).
-     - Khi vào `CANCELLED`: Kích hoạt Hook hoàn trả tồn kho (`StockService.refundStock`) và hủy điểm tích lũy.
+   - **Kích hoạt Hook đồng bộ trong Transaction (lưu dạng mảng handler để nhiều service cùng lắng nghe):**
+     - Khi vào `PAID`: Kích hoạt Hook tích lũy điểm thưởng thành viên (`LoyaltyService.award`).
+     - Khi vào `CANCELLED`: Chuyển `Payment` `SUCCEEDED → REFUNDED` (nếu đơn từng `PAID`), kích hoạt Hook hoàn trả tồn kho (`StockService.release`) và thu hồi điểm tích lũy (`LoyaltyService.revoke`).
 
 ### 2.2. Chống thanh toán lặp bằng `Idempotency-Key` & `requestHash`
 
-1. **Bắt buộc Header `Idempotency-Key`:**
+1. **Bắt buộc Header `Idempotency-Key` (luồng `POST /payments`) & khóa tất định (luồng VNPay):**
    - Mọi request `POST /payments` bắt buộc phải kèm header `Idempotency-Key: <UUID-v4>`.
+   - Luồng VNPay IPN/Return dùng khóa tất định `vnpay_{orderId}_{txNo}_{responseCode}` chống ghi đúp khi IPN và Return URL chạy song song.
    - Bảng `Payment` sử dụng `idempotencyKey String @id` làm khóa chính (Primary Key).
 
 2. **Cơ chế xác thực băm toàn vẹn (`requestHash`):**
-   - Server tính toán mã băm SHA-256 từ các trường nghiệp vụ quan trọng:
+   - Ở `POST /payments`, server tính mã băm SHA-256 gồm cả `userId` và các trường nghiệp vụ:
      ```typescript
-     requestHash = crypto
-       .createHash('sha256')
-       .update(`${orderId}|${method}|${cardLast4 ?? ''}`)
+     requestHash = createHash('sha256')
+       .update(`${userId}|${dto.orderId}|${dto.method}|${cardLast4 ?? ''}`)
        .digest('hex');
      ```
-3. **Quy trình xử lý giao dịch:**
-   - Khi nhận request với `Idempotency-Key`:
-     - Kiểm tra trong bảng `Payment`:
-       - Nếu khóa **đã tồn tại**:
-         - So sánh `requestHash` gửi lên với `requestHash` đã lưu trong DB.
-         - Nếu **khớp**: Trả về ngay lập tức bản ghi thanh toán đã lưu trước đó kèm mã HTTP `200 OK` (hoặc `201 Created` đã cache), hoàn toàn không gọi lại Cổng thanh toán (Mock Gateway).
-         - Nếu **không khớp**: Ném lỗi HTTP `422 Unprocessable Entity` với thông báo _"Idempotency-Key đã được sử dụng cho một yêu cầu khác"_, ngăn chặn triệt để hành vi tráo đổi thông tin thanh toán.
-       - Nếu khóa **chưa tồn tại**: Tiến hành khóa dòng đơn hàng (`FOR UPDATE`), kiểm tra trạng thái đơn (`PENDING` hoặc `PAYMENT_FAILED`), gọi Cổng thanh toán và lưu bản ghi `Payment` mới trong cùng transaction.
+3. **Quy trình xử lý giao dịch (`PaymentsService.create`):**
+   - Mở transaction và khóa dòng `Order` (`SELECT ... WHERE id = $1 AND "userId" = $2 FOR UPDATE`).
+   - Kiểm tra `Payment` theo `idempotencyKey`:
+     - Nếu khóa **đã tồn tại**: so sánh `requestHash` → khớp trả `200 OK` + header `Idempotent-Replayed: true`; lệch ném `422 IDEMPOTENCY_KEY_REUSED`.
+     - Nếu khóa **chưa tồn tại**: kiểm tra đơn ở `PENDING` hoặc `PAYMENT_FAILED`, gọi cổng thanh toán, tạo bản ghi `Payment`, rồi gọi `OrderStatusService.transition(tx, orderId, PAID | PAYMENT_FAILED)` trong cùng transaction.
 
 ### 2.3. Kiểm soát tồn kho đồng thời bằng Optimistic Concurrency Control (OCC)
 
 1. **Bổ sung cột `version`:**
-   - Bổ sung trường `version Int @default(0)` vào model `Product` trong `schema.prisma`.
-2. **Cơ chế trừ tồn kho không khóa đọc (Lock-free Read):**
-   - Khi khách đặt hàng, server đọc tồn kho và `version` hiện tại của sản phẩm mà không cần khóa bảng.
-   - Khi thanh toán thành công và chốt trừ tồn kho, thực thi câu lệnh cập nhật có điều kiện:
+   - Bổ sung trường `version Int @default(0)` vào model `Product` trong `apps/api/prisma/schema.prisma`.
+2. **Cơ chế giữ tồn kho không khóa đọc (`StockService.reserve` chạy trong transaction `POST /orders`):**
+   - Khi khách **tạo đơn (`POST /orders`)**, server đọc tồn kho và `version` hiện tại của sản phẩm mà không khóa bảng.
+   - Thực thi cập nhật có điều kiện:
      ```sql
      UPDATE "Product"
      SET stock = stock - :qty,
@@ -103,8 +100,9 @@ Trong Sprint 3 của dự án BrewLite (Hệ thống đặt cà phê không ti�
        AND stock >= :qty;
      ```
    - **Xử lý xung đột (Conflict Handling):**
-     - Nếu số dòng ảnh hưởng (`affected_rows`) bằng 1: Trừ kho thành công.
-     - Nếu `affected_rows = 0`: Có thể do món đã hết hàng (`stock < qty`) hoặc một tiến trình khác đã cập nhật trước làm thay đổi `version`. Hệ thống sẽ tự động retry tối đa 3 lần với `version` mới nhất trước khi báo lỗi `409 Conflict` (Hết hàng).
+     - Nếu `count === 1`: giữ kho thành công.
+     - Nếu `count === 0`: đọc lại `stock` — nếu `stock < qty` ném ngay `409 OUT_OF_STOCK` kèm `productId`; nếu còn hàng nhưng xung đột `version` thì tự động retry tối đa **3 lần** (`MAX_RETRIES = 3`) trước khi ném `409 OUT_OF_STOCK` và rollback transaction tạo đơn.
+   - Khi đơn bị hủy (`CANCELLED`), `StockHooksService` gọi `StockService.release(tx, orderId)` cộng trả tồn kho trong cùng transaction.
 
 ---
 
@@ -120,6 +118,6 @@ Trong Sprint 3 của dự án BrewLite (Hệ thống đặt cà phê không ti�
 ### 3.2. Đánh đổi & Giải pháp khắc phục (Cons & Mitigations)
 
 - **Đánh đổi 1:** Backend phải viết thêm logic retry khi gặp xung đột phiên bản `version` ở bảng `Product`.
-  - _Giải pháp:_ Viết hàm tiện ích retry tập trung với Exponential Backoff (10ms, 25ms, 50ms) trong `StockService`.
+  - _Giải pháp:_ Tách hàm đệ quy `reserveOne` trong `StockService` giới hạn tối đa 3 lần thử (`MAX_RETRIES = 3`); kiểm tra `stock < qty` trước khi retry để thất bại nhanh khi đã thực sự hết hàng.
 - **Đánh đổi 2:** Cột `idempotencyKey` làm khóa chính có thể khiến bảng `Payment` phình to theo thời gian.
   - _Giải pháp:_ Thiết lập Index tối ưu trên `orderId` và cân nhắc cơ chế dọn dẹp (Housekeeping / Archival) các key cũ sau 90 ngày.

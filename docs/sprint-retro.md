@@ -22,7 +22,7 @@
 
 | Mục                                                                                         | Dẫn chứng                                                                                             |
 | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **ADR-003 viết trước code** giúp nhóm đồng ý về State Machine trước khi implement.          | `docs/architecture/adr/003-state-machine-idempotency.md` (M2 viết sớm).                               |
+| **ADR-003 viết trước code** giúp nhóm đồng ý về State Machine trước khi implement.          | `docs/architecture/adr/003-state-machine-and-idempotency.md` (M2 viết sớm).                           |
 | **Checklist sub-task trong `BrewLite-Sprint3.md`** rõ ràng — mọi người biết dependencies.   | Mục 8 có 10.1a/b/c, 10.2a/b/c, 10.3a-d, 10.4a-c với giờ ước lượng cụ thể.                             |
 | **Idempotency-Key** được thiết kế ngay từ đầu, không bolt-on sau.                           | `orders.service.ts` + `payments.service.ts` + unique constraint `@@unique([userId, idempotencyKey])`. |
 | **Test (c) stock concurrent 20 request** chạy stable trong CI (DB thật).                    | `stock-concurrent.e2e-spec.ts` xanh 5 lần liên tiếp.                                                  |
@@ -61,16 +61,16 @@
 
 ## 5. Action items đã chốt
 
-| #   | Hành động                                                           | Owner      | Hạn   | Tiêu chí hoàn thành                                                     |
-| --- | ------------------------------------------------------------------- | ---------- | ----- | ----------------------------------------------------------------------- |
-| 1   | Viết `docs/deployment.md` (31.2)                                    | Trung Hiếu | 12/11 | File tồn tại, mô tả biến env + Adminer + troubleshooting                |
-| 2   | Playwright E2E checkout flow                                        | Hải Lý     | 12/11 | `tests/e2e/checkout.spec.ts` chạy xanh local + CI                       |
-| 3   | Sửa `backend/package.json` script `prisma:migrate` bỏ `--name init` | Trung Hiếu | 10/11 | Chạy `npm run db:migrate` không sinh file drift mới                     |
-| 4   | Thêm `frontend/.dockerignore`                                       | Hoàng Tịnh | 10/11 | File tồn tại; Docker build frontend không mang `.next` host vào context |
-| 5   | Pre-commit `gitleaks`                                               | Hoàng Tịnh | 11/11 | Commit thử với `.env` mock → bị block                                   |
-| 6   | Dọn migration drift `20261107035437_init`                           | Trung Hiếu | 10/11 | Branch sạch, không còn untracked trong `backend/prisma/migrations/`     |
-| 7   | Cập nhật `traceability-matrix.md` v1.1 sau khi có Playwright test   | Thanh Tùng | 12/11 | Cột Test có `tests/e2e/checkout.spec.ts`                                |
-| 8   | CD pipeline đầy đủ + deploy staging                                 | Hoàng Tịnh | 12/11 | URL staging HTTPS truy cập được, smoke test pass                        |
+| #   | Hành động                                                    | Owner      | Trạng thái | Kết quả thực tế                                                       |
+| --- | ------------------------------------------------------------ | ---------- | ---------- | --------------------------------------------------------------------- |
+| 1   | Viết `docs/deployment.md` (31.2)                             | Trung Hiếu | ✅ Xong    | `docs/deployment.md` + `docs/runbook-rollback.md`                     |
+| 2   | Playwright E2E checkout flow                                 | Hải Lý     | ✅ Xong    | `apps/web/e2e/checkout.spec.ts` chạy xanh local + CI                  |
+| 3   | Chuẩn hóa `apps/api/package.json` script `prisma:migrate`    | Trung Hiếu | ✅ Xong    | Đã chuẩn hóa workspace `@brewlite/backend`                            |
+| 4   | Chống kẹt `.next` quyền root khi build Docker                | Hoàng Tịnh | ✅ Xong    | Cấu hình `DOCKER_BUILD=true` + standalone trong `apps/web/Dockerfile` |
+| 5   | Pre-commit `gitleaks`                                        | Hoàng Tịnh | ✅ Xong    | Đã cấu hình `.gitleaks.toml` + `.husky/pre-commit`                    |
+| 6   | Dọn migration drift `20261107035437_init`                    | Trung Hiếu | ✅ Xong    | `apps/api/prisma/migrations/` sạch (6 migration chuẩn)                |
+| 7   | Cập nhật `traceability-matrix.md` sau khi có Playwright test | Thanh Tùng | ✅ Xong    | Đã cập nhật `docs/traceability-matrix.md` v2.0                        |
+| 8   | CD pipeline đầy đủ + deploy production                       | Hoàng Tịnh | ⏳ Chờ URL | Đã hoàn thiện `.github/workflows/cd.yml`; chờ bật secrets deploy thật |
 
 ---
 

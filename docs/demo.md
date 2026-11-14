@@ -20,5 +20,5 @@
 
 ## Bằng chứng kèm theo
 
-- E2E: ảnh chụp và video Playwright trong `frontend/test-results/` và `frontend/playwright-report/` (CI lưu thành artifact `playwright-checkout-<run_id>`).
-- Screenshot CI xanh / CI đỏ chặn merge: lưu vào `docs/evidence/` (TODO — chụp từ tab Actions / Pull request).
+- E2E: ảnh chụp và video Playwright trong `apps/web/test-results/` và `apps/web/playwright-report/` (CI lưu thành artifact `playwright-checkout-<run_id>`).
+- Screenshot CI xanh / CI đỏ chặn merge: lưu vào `docs/evidence/` (chụp từ tab Actions / Pull request khi bàn giao).

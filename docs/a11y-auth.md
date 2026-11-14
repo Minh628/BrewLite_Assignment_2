@@ -106,4 +106,4 @@ Card form giữ `max-w-md` (448 px) căn giữa ở mọi bề rộng; padding c
 - Điều kiện 30.2: "Sửa a11y/responsive cho Đăng nhập, Đăng ký; kiểm thử Chrome, Firefox, Edge" — **đạt đầy đủ 3/3 trình duyệt**.
 - Lighthouse Accessibility **100/100** (Chrome) và **0 vi phạm axe Serious/Critical** trên 45 tổ hợp (3 trình duyệt × 3 trang × 5 bề rộng).
 - Không còn bug mức Chặn/Cao → **đủ điều kiện đóng 30.2**, chuyển M1 đưa vào biên bản nghiệm thu A.5/A.6 của Sprint 2.
-- Còn thiếu đầu ra bắt buộc: **ảnh chụp màn hình** làm bằng chứng kiểm thử trình duyệt (tối thiểu `/login` và `/register` ở 360 px và 1280 px cho mỗi trình duyệt) — chưa thực hiện vì quá trình đo chạy headless, cần chụp bổ sung và đặt vào `docs/ui/a11y/<trình duyệt>/<bề rộng>-<trang>.png`.
+- Ảnh chụp bằng chứng giao diện desktop & mobile cho `/login`, `/register`, `/menu`, `/products/[id]` đã được lưu tại `docs/ui/` (`login-desktop.png`, `login-mobile.png`, `register-desktop.png`, `register-mobile.png`, `menu-desktop.png`, `menu-mobile.png`, `menu-states.png`, `product-detail-desktop.png`, `product-detail-mobile.png`).

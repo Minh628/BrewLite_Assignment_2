@@ -4,7 +4,7 @@
 - **Trạng thái:** Accepted
 - **Ngày quyết định:** 2026-11-05
 - **Người đề xuất:** Hoàng Tịnh (DevOps / Architect)
-- **Phạm vi ảnh hưởng:** Backend (`backend/prisma/`), hạ tầng (`docker-compose.yml`), CI
+- **Phạm vi ảnh hưởng:** Backend (`apps/api/prisma/`), hạ tầng (`docker-compose.yml`), CI
 
 ---
 
@@ -30,15 +30,15 @@ Ràng buộc:
 
 **Dùng PostgreSQL 16 + Prisma ORM.**
 
-| Hạng mục     | Quyết định                                                                                                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| RDBMS        | PostgreSQL 16 (`postgres:16-alpine`), volume `brewlite-postgres`                                                                   |
-| ORM          | Prisma 6 (`@prisma/client`)                                                                                                        |
-| Truy cập DB  | `PrismaService` là module `@Global()`, inject vào mọi service                                                                      |
-| Schema       | Một file `backend/prisma/schema.prisma`, có enum (`Role`, `Size`, `OrderStatus`, `PaymentMethod`, `PaymentStatus`, `DiscountType`) |
-| Migration    | `prisma migrate` với thư mục có timestamp; CI chạy `prisma migrate deploy`                                                         |
-| Dữ liệu mẫu  | `backend/prisma/seed.ts`, chạy `tsx`, idempotent bằng `upsert`                                                                     |
-| SQL thủ công | Chỉ dùng `$queryRaw` cho khóa dòng (`FOR UPDATE`) — ví dụ `OrderStatusService.transition`                                          |
+| Hạng mục     | Quyết định                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| RDBMS        | PostgreSQL 16 (`postgres:16-alpine`), volume `brewlite-postgres`                                                                    |
+| ORM          | Prisma 6 (`@prisma/client`)                                                                                                         |
+| Truy cập DB  | `PrismaService` là module `@Global()`, inject vào mọi service                                                                       |
+| Schema       | Một file `apps/api/prisma/schema.prisma`, có enum (`Role`, `Size`, `OrderStatus`, `PaymentMethod`, `PaymentStatus`, `DiscountType`) |
+| Migration    | `prisma migrate` với thư mục có timestamp; CI chạy `prisma migrate deploy`                                                          |
+| Dữ liệu mẫu  | `apps/api/prisma/seed.ts`, chạy `tsx`, idempotent bằng `upsert`                                                                     |
+| SQL thủ công | Chỉ dùng `$queryRaw` cho khóa dòng (`FOR UPDATE`) — ví dụ `OrderStatusService.transition`                                           |
 
 **Vì sao không SQLite:** thiếu enum, `FOR UPDATE` không có, transaction hẹn giờ kém, và CI/prod phải khác nhau → tăng lỗi môi trường.
 
@@ -78,8 +78,8 @@ Ràng buộc:
 
 ## 4. Tham chiếu
 
-- `backend/prisma/schema.prisma`, `backend/prisma/migrations/`, `backend/prisma/seed.ts`
-- `backend/src/prisma/prisma.service.ts` / `prisma.module.ts`
+- `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/`, `apps/api/prisma/seed.ts`
+- `apps/api/src/prisma/prisma.service.ts` / `prisma.module.ts`
 - `docker-compose.yml` — service `postgres` + `adminer`
 - `.github/workflows/ci.yml` — service container `postgres:16-alpine`
 - ADR-001 (monorepo), ADR-003 (state machine & idempotency), ADR-004 (JWT)

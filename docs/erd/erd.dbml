@@ -1,19 +1,31 @@
 Project BrewLite {
   database_type: 'PostgreSQL'
   Note: '''
-  ERD thiết kế cho toàn bộ MVP BrewLite.
-  Sprint 1: menu, size, topping.
-  Sprint 2: tài khoản, đơn hàng.
-  Sprint 3: thanh toán, khuyến mãi, điểm thưởng.
-  ID dùng chuỗi để thống nhất với repository hiện tại.
-  Tiền lưu bằng số nguyên VND.
+  ERD đồng bộ 100% với Prisma Schema (apps/api/prisma/schema.prisma).
+  - Sprint 1: danh mục, sản phẩm, size, topping.
+  - Sprint 2: tài khoản (RBAC), đơn hàng & snapshot giá.
+  - Sprint 3: thanh toán idempotent (VNPay Sandbox + Mock Gateway), khuyến mãi, điểm thưởng, tồn kho OCC.
+  - ID dùng số nguyên tự tăng (SERIAL / Int autoincrement).
+  - Tiền lưu bằng số nguyên VND.
   '''
+}
+
+Enum Role {
+  CUSTOMER
+  BARISTA
+  ADMIN
+}
+
+Enum Size {
+  S
+  M
+  L
 }
 
 Enum OrderStatus {
   PENDING
-  PAYMENT_FAILED
   PAID
+  PAYMENT_FAILED
   PREPARING
   READY
   COMPLETED
@@ -26,14 +38,14 @@ Enum PaymentMethod {
 }
 
 Enum PaymentStatus {
-  PENDING
-  SUCCESS
+  SUCCEEDED
   FAILED
+  REFUNDED
 }
 
 Enum DiscountType {
-  FIXED
   PERCENT
+  FIXED
 }
 
 // ============================================================
@@ -41,32 +53,31 @@ Enum DiscountType {
 // ============================================================
 
 Table Category {
-  id varchar [pk, not null, note: 'ID chuỗi; khi triển khai Prisma có thể dùng cuid()']
+  id integer [pk, increment, not null]
   name varchar(100) [not null, unique]
   isActive boolean [not null, default: true]
-  createdAt timestamp [not null]
+  createdAt timestamp [not null, default: `now()`]
   updatedAt timestamp [not null]
 
   Note: 'Một danh mục có nhiều sản phẩm.'
 }
 
 Table Product {
-  id varchar [pk, not null]
-  categoryId varchar [not null, ref: > Category.id]
+  id integer [pk, increment, not null]
+  categoryId integer [not null, ref: > Category.id]
 
   name varchar(150) [not null, unique]
   description text
-  price integer [not null, note: 'Giá gốc size S, VND; phải >= 0']
+  price integer [not null, note: 'Giá gốc size S, VND; >= 0']
   imageUrl varchar(500)
-  stock integer [not null, default: 0, note: 'Tồn kho của sản phẩm; phải >= 0']
-  version integer [not null, default: 0, note: 'Dùng khi xử lý optimistic locking ở Sprint 3']
+  stock integer [not null, default: 0, note: 'Tồn kho của sản phẩm; >= 0']
+  version integer [not null, default: 0, note: 'Phiên bản phục vụ Optimistic Concurrency Control (OCC)']
   isActive boolean [not null, default: true]
 
-  createdAt timestamp [not null]
+  createdAt timestamp [not null, default: `now()`]
   updatedAt timestamp [not null]
 
   indexes {
-    categoryId
     (categoryId, isActive)
   }
 
@@ -78,9 +89,9 @@ Table Product {
 }
 
 Table ProductSize {
-  productId varchar [not null, ref: > Product.id]
-  size varchar(1) [not null, note: 'S, M hoặc L']
-  extraPrice integer [not null, default: 0, note: 'Phụ thu so với Product.price; phải >= 0']
+  productId integer [not null, ref: > Product.id, note: 'onDelete: Cascade']
+  size Size [not null, note: 'Enum Size: S, M hoặc L']
+  extraPrice integer [not null, default: 0, note: 'Phụ thu so với Product.price; >= 0']
 
   indexes {
     (productId, size) [pk]
@@ -88,25 +99,24 @@ Table ProductSize {
 
   Note: '''
   Có dòng tương ứng thì sản phẩm được bán size đó.
-  Không có dòng (productId, L) thì sản phẩm không có size L.
-  Theo quy tắc hiện tại: S +0, M +5000, L +10000 VND.
-  Mỗi sản phẩm đang bán cần có ít nhất một size khả dụng.
+  Theo seed hiện tại: S +0, M +5000, L +10000 VND.
+  Xóa Product tự động xóa ProductSize (Composition / Cascade).
   '''
 }
 
 Table Topping {
-  id varchar [pk, not null]
+  id integer [pk, increment, not null]
   name varchar(100) [not null, unique]
-  price integer [not null, note: 'Giá một lần chọn topping, VND; phải >= 0']
+  price integer [not null, note: 'Giá một lần chọn topping, VND; >= 0']
   isActive boolean [not null, default: true]
 
-  createdAt timestamp [not null]
+  createdAt timestamp [not null, default: `now()`]
   updatedAt timestamp [not null]
 }
 
 Table ProductTopping {
-  productId varchar [not null, ref: > Product.id]
-  toppingId varchar [not null, ref: > Topping.id]
+  productId integer [not null, ref: > Product.id, note: 'onDelete: Cascade']
+  toppingId integer [not null, ref: > Topping.id, note: 'onDelete: Cascade']
 
   indexes {
     (productId, toppingId) [pk]
@@ -114,8 +124,7 @@ Table ProductTopping {
   }
 
   Note: '''
-  Có dòng tương ứng thì sản phẩm cho phép chọn topping này.
-  Muốn hiển thị cho khách còn cần Topping.isActive = true.
+  Bảng liên kết Product và Topping (Cascade khi xóa 1 trong 2).
   Khóa chính kép ngăn gán trùng một topping cho cùng sản phẩm.
   '''
 }
@@ -125,53 +134,51 @@ Table ProductTopping {
 // ============================================================
 
 Table User {
-  id varchar [pk, not null]
+  id integer [pk, increment, not null]
   email varchar(255) [not null, unique]
   passwordHash varchar(255) [not null]
-  loyaltyPoints integer [not null, default: 0, note: 'Điểm hiện có; phải >= 0']
-
-  createdAt timestamp [not null]
-  updatedAt timestamp [not null]
+  loyaltyPoints integer [not null, default: 0, note: 'Điểm tích lũy hiện có; >= 0']
+  role Role [not null, default: 'CUSTOMER']
+  createdAt timestamp [not null, default: `now()`]
 }
 
 Table Order {
-  id varchar [pk, not null]
-  userId varchar [not null, ref: > User.id]
-  promotionId varchar [ref: > Promotion.id]
+  id integer [pk, increment, not null]
+  userId integer [not null, ref: > User.id]
 
   status OrderStatus [not null, default: 'PENDING']
-  subtotal integer [not null, note: 'Tổng tiền các OrderItem trước giảm giá']
-  discountAmount integer [not null, default: 0]
-  total integer [not null, note: 'subtotal - discountAmount']
+  total integer [not null, default: 0, note: 'Số tiền phải trả = max(0, subtotal - discount)']
+  subtotal integer [not null, default: 0, note: 'Tổng Σ OrderItem.lineTotal trước giảm giá']
+  discount integer [not null, default: 0, note: 'Số tiền giảm giá (VND)']
+  promoCode varchar(64) [note: 'Mã giảm giá đã áp (IN HOA), không ràng buộc FK cứng để giữ lịch sử']
+  pointsEarned integer [not null, default: 0, note: 'Điểm thưởng đã cộng khi vào PAID; dùng làm guard chống cộng đôi (WHERE pointsEarned = 0)']
+  idempotencyKey varchar(128) [note: 'Khóa chống tạo trùng đơn theo cặp (userId, idempotencyKey)']
 
-  createdAt timestamp [not null]
-  updatedAt timestamp [not null]
+  createdAt timestamp [not null, default: `now()`]
+  updatedAt timestamp [not null, default: `now()`]
 
   indexes {
+    (userId, idempotencyKey) [unique]
     (userId, createdAt)
-    status
-    promotionId
+    (status, createdAt)
   }
 
   Note: '''
   Một User có nhiều Order.
-  Một Order có ít nhất một OrderItem theo quy tắc nghiệp vụ.
-  promotionId để trống nếu không dùng mã giảm giá.
+  Chỉ mục (status, createdAt) phục vụ hàng đợi pha chế FIFO (GET /orders/queue).
+  Unique (userId, idempotencyKey) đảm bảo chống tạo đơn trùng ở tầng DB.
   '''
 }
 
 Table OrderItem {
-  id varchar [pk, not null]
-  orderId varchar [not null, ref: > Order.id]
-  productId varchar [not null, ref: > Product.id]
+  id integer [pk, increment, not null]
+  orderId integer [not null, ref: > Order.id, note: 'onDelete: Cascade']
+  productId integer [not null, ref: > Product.id, note: 'onDelete: Restrict']
 
-  productName varchar(150) [not null, note: 'Tên món tại thời điểm đặt']
-  size varchar(1) [not null, note: 'Size khách đã chọn: S, M hoặc L']
-  basePrice integer [not null, note: 'Snapshot Product.price tại thời điểm đặt']
-  sizeExtra integer [not null, note: 'Snapshot phụ thu size tại thời điểm đặt']
-  unitPrice integer [not null, note: 'basePrice + sizeExtra + tổng giá topping']
-  qty integer [not null, note: 'Số lượng; phải > 0']
-  lineTotal integer [not null, note: 'unitPrice * qty']
+  size Size [not null, note: 'Size khách đã chọn: S, M hoặc L']
+  qty integer [not null, note: 'Số lượng; 1..20']
+  unitPrice integer [not null, note: 'Snapshot đơn giá 1 ly = basePrice + sizeExtra + Σ topping.price']
+  lineTotal integer [not null, note: 'Snapshot thành tiền dòng = unitPrice * qty']
 
   indexes {
     orderId
@@ -179,92 +186,71 @@ Table OrderItem {
   }
 
   Note: '''
-  ProductSize cho biết món được bán size nào.
-  OrderItem.size cho biết khách thực tế đã mua size nào.
-  Không đặt FK từ size đến ProductSize: nếu sau này cửa hàng bỏ
-  size L, lịch sử đơn cũ mua size L vẫn phải được giữ nguyên.
+  Giữ Restrict trên productId để bảo toàn lịch sử sản phẩm trong các đơn đã đặt.
+  unitPrice và lineTotal lưu snapshot giá bất biến tại thời điểm tạo đơn.
   '''
 }
 
 Table OrderItemTopping {
-  orderItemId varchar [not null, ref: > OrderItem.id]
-  toppingId varchar [not null, ref: > Topping.id]
-
-  toppingName varchar(100) [not null, note: 'Tên topping tại thời điểm đặt']
-  price integer [not null, note: 'Giá topping tại thời điểm đặt']
+  orderItemId integer [not null, ref: > OrderItem.id, note: 'onDelete: Cascade']
+  toppingId integer [not null, ref: > Topping.id, note: 'onDelete: Restrict']
+  price integer [not null, note: 'Snapshot giá topping tại thời điểm tạo đơn (VND)']
 
   indexes {
     (orderItemId, toppingId) [pk]
-    toppingId
   }
 
   Note: '''
-  Một OrderItem được chọn 0 hoặc nhiều topping.
-  Lưu snapshot tên và giá vì menu có thể thay đổi sau khi đặt.
-  Không đặt FK đến ProductTopping: xóa lựa chọn trên menu
-  không được làm mất lịch sử topping của đơn cũ.
+  Một OrderItem có 0 hoặc nhiều topping.
+  Lưu snapshot price tại thời điểm đặt; tên topping truy xuất qua quan hệ Topping (Restrict).
   '''
 }
 
 // ============================================================
-// SPRINT 3 — THANH TOÁN VÀ NGHIỆP VỤ NÂNG CAO
+// SPRINT 3 — THANH TOÁN VÀ KHUYẾN MÃI
 // ============================================================
 
 Table Payment {
-  id varchar [pk, not null]
-  orderId varchar [not null, ref: > Order.id]
+  idempotencyKey varchar(128) [pk, not null, note: 'Khóa chính chống thanh toán trùng (UUID từ client hoặc mã tất định từ VNPay callback)']
+  orderId integer [not null, ref: > Order.id, note: 'onDelete: Restrict']
 
-  idempotencyKey varchar(255) [not null, unique]
-  amount integer [not null, note: 'Số tiền thanh toán; phải > 0']
-  method PaymentMethod [not null]
-  status PaymentStatus [not null, default: 'PENDING']
+  amount integer [not null, note: 'Số tiền thanh toán (VND); >= 0']
+  method PaymentMethod [not null, note: 'CARD | WALLET']
+  status PaymentStatus [not null, note: 'SUCCEEDED | FAILED | REFUNDED']
+  requestHash varchar(128) [not null, note: 'SHA-256 checksum phát hiện payload tampering']
+  cardLast4 varchar(4) [note: '4 chữ số cuối thẻ (nếu có); không bao giờ lưu full PAN']
+  failureReason text [note: 'Lý do thất bại nếu status = FAILED']
 
-  createdAt timestamp [not null]
-  updatedAt timestamp [not null]
+  createdAt timestamp [not null, default: `now()`]
 
   indexes {
     orderId
   }
 
   Note: '''
-  Một đơn có thể có nhiều lần thử thanh toán.
-  Gửi lại cùng idempotencyKey phải dùng lại kết quả cũ,
-  không tạo Payment mới và không thanh toán hai lần.
+  Một đơn có thể có nhiều lần thử thanh toán (ví dụ fail rồi retry).
+  Giữ Restrict trên orderId để bảo toàn chứng từ đối soát tài chính.
+  Khi đơn PAID chuyển CANCELLED, bản ghi Payment SUCCEEDED tự động cập nhật sang REFUNDED.
   '''
 }
 
 Table Promotion {
-  id varchar [pk, not null]
-  code varchar(50) [not null, unique]
-  type DiscountType [not null]
-  value integer [not null, note: 'Số VND nếu FIXED; phần trăm nếu PERCENT']
-  maxDiscount integer [note: 'Mức giảm tối đa khi giảm theo phần trăm']
-  minOrderAmount integer [not null, default: 0]
+  id integer [pk, increment, not null]
+  code varchar(64) [not null, unique, note: 'Lưu IN HOA (ví dụ BREW10, GIAM15K, HETHAN)']
+  type DiscountType [not null, note: 'PERCENT | FIXED']
+  value integer [not null, note: 'PERCENT: 1..100; FIXED: số tiền VND']
+  minOrder integer [not null, default: 0, note: 'Giá trị đơn tối thiểu (VND)']
+  maxDiscount integer [note: 'Trần giảm tối đa (VND) khi type = PERCENT']
 
   startsAt timestamp [not null]
   endsAt timestamp [not null]
+  usageLimit integer [note: 'Giới hạn số lượt dùng; null = không giới hạn']
+  usedCount integer [not null, default: 0, note: 'Số lượt đã dùng; tăng nguyên tử qua updateMany WHERE usedCount < usageLimit']
   isActive boolean [not null, default: true]
 
-  createdAt timestamp [not null]
-  updatedAt timestamp [not null]
-
-  Note: 'Một mã có thể được dùng ở nhiều đơn; mỗi đơn dùng tối đa một mã trong thiết kế này.'
-}
-
-Table LoyaltyTransaction {
-  id varchar [pk, not null]
-  userId varchar [not null, ref: > User.id]
-  orderId varchar [not null, unique, ref: > Order.id]
-
-  points integer [not null, note: 'Số điểm cộng; phải > 0']
-  createdAt timestamp [not null]
-
   indexes {
-    userId
+    (isActive, startsAt, endsAt)
   }
 
-  Note: '''
-  Ghi lại điểm được cộng sau khi đơn chuyển sang PAID.
-  orderId unique để một đơn không được cộng điểm hai lần.
-  '''
+  Note: 'Mã giảm giá áp cho Order thông qua Order.promoCode (IN HOA). Khi hủy đơn, PromotionsService.releaseUsage giảm usedCount đi 1.'
 }

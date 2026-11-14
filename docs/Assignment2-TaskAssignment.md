@@ -167,7 +167,7 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 | T5.1-f | Giỏ hàng: thêm/sửa/xóa item, tính tổng, lưu `localStorage`, UI trống + đầy                                                                  | **10/11** | `apps/web/src/app/cart/*`                                 |
 | T5.1-g | Luồng auth + checkout: đăng ký, đăng nhập, lưu token an toàn (httpOnly nếu dùng cookie), form thanh toán mock, trang xác nhận + lịch sử đơn | **11/11** | `apps/web/src/app/(auth)/*`, `apps/web/src/app/orders/*`  |
 | T5.1-h | Validate & xử lý lỗi FE: hiện lỗi API, timeout, mất mạng, retry tay                                                                         | **12/11** | PR cập nhật `apps/web`                                    |
-| T5.2-d | **Ít nhất 1 test end-to-end (Playwright/Cypress)** cho luồng Menu → Chi tiết → Giỏ hàng → Đặt đơn → Xác nhận                                | **12/11** | `frontend/e2e/checkout.spec.ts` + screenshot/video        |
+| T5.2-d | **Ít nhất 1 test end-to-end (Playwright/Cypress)** cho luồng Menu → Chi tiết → Giỏ hàng → Đặt đơn → Xác nhận                                | **12/11** | `apps/web/e2e/checkout.spec.ts` + screenshot/video        |
 | T-Supp | Vẽ nháp Activity diagram theo luồng FE để Kiện Minh tinh chỉnh T2.1                                                                         | **06/11** | Nháp trong PR của Task 2.1                                |
 
 #### Tiêu chí nghiệm thu
@@ -236,16 +236,16 @@ Assignment 2 nối tiếp đề tài BrewLite (Assignment 1) và yêu cầu nhó
 
 - [x] T4.1 Repo chuẩn + README + `.env.example` (PR: ___)
 - [x] T4.2 Toàn bộ docs Task 1–3 đã trong `docs/` qua PR (PR: ___)
-- [x] T4.3-a BE `GET /products` + seed (PR: ___)
-- [ ] T4.3-b Unit test BE products (PR: ___) — _CHƯA: chưa có `products.service.spec.ts`, chỉ có e2e `backend/test/products`_
-- [x] T4.3-c FE `/menu` + loading/empty/error (PR: ___)
-- [ ] T4.3-d Component test FE (PR: ___) — _CHƯA đủ: mới có `ProductGrid.spec.tsx`, thiếu test cho `MenuList`_
-- [x] T4.4 CI xanh + screenshot CI đỏ chặn merge (PR: ___)
+- [x] T4.3-a BE `GET /products` + seed
+- [x] T4.3-b Unit test BE products (`tests/products/products.service.spec.ts`, `tests/products/products-filter.spec.ts`)
+- [x] T4.3-c FE `/menu` + loading/empty/error
+- [ ] T4.3-d Component test FE — _đã có `apps/web/src/components/product/ProductGrid.spec.tsx` + `StatusBadge.spec.ts`, chưa có spec riêng cho `MenuList` / `useCart`_
+- [x] T4.4 CI xanh (`.github/workflows/ci.yml`)
 
 ### Task 5 — cả nhóm
 
-- [x] T5.1-a Auth JWT (PR: ___)
-- [x] T5.1-b Payment mock (`backend/src/payments/mock-payment.gateway.ts`)
+- [x] T5.1-a Auth JWT (`apps/api/src/auth/`)
+- [x] T5.1-b Payment VNPay Sandbox + Mock fallback (`apps/api/src/payments/vnpay.service.ts`, `mock-payment.gateway.ts`)
 - [x] T5.1-c Order flow (PR: ___)
 - [x] T5.1-e Product detail (size/topping) (PR: ___)
 - [x] T5.1-f Cart (PR: ___)

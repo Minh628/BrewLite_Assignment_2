@@ -13,11 +13,11 @@
 
 ## 1. Bản đồ môi trường
 
-| Môi trường     | Dùng khi nào         | Thành phần                                                                                                 | Nguồn cấu hình                                                        |
-| -------------- | -------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| **Local**      | Phát triển hằng ngày | `postgres` + `adminer` + `backend` + `frontend` qua `docker-compose.yml`; hoặc `npm run dev` với DB Docker | `.env.example` (gốc), `backend/.env.example`, `frontend/.env.example` |
-| **CI**         | Mỗi push/PR          | GitHub Actions runner + service container `postgres:16-alpine`                                             | `env:` trong `.github/workflows/ci.yml`                               |
-| **Production** | Bàn giao, chấm điểm  | Web (Vercel) · API (Render Docker) · DB (Neon Postgres)                                                    | Secret của từng platform                                              |
+| Môi trường     | Dùng khi nào         | Thành phần                                                                                                 | Nguồn cấu hình                                                         |
+| -------------- | -------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **Local**      | Phát triển hằng ngày | `postgres` + `adminer` + `backend` + `frontend` qua `docker-compose.yml`; hoặc `npm run dev` với DB Docker | `.env.example` (gốc), `apps/api/.env.example`, `apps/web/.env.example` |
+| **CI**         | Mỗi push/PR          | GitHub Actions runner + service container `postgres:16-alpine`                                             | `env:` trong `.github/workflows/ci.yml`                                |
+| **Production** | Bàn giao, chấm điểm  | Web (Vercel) · API (Render Docker) · DB (Neon Postgres)                                                    | Secret của từng platform                                               |
 
 Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB không có IP công khai; API không mở 5432.
 
@@ -25,26 +25,26 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 
 ## 2. Thành phần & nền tảng đề xuất
 
-| Thành phần        | Nền tảng                        | Vai trò                                                            | Artifact                                                   | Cổng                       |
-| ----------------- | ------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------- |
-| **Web (PWA)**     | **Vercel**                      | Phục vụ Next.js 15 (App Router), CDN + HTTPS tự động               | `frontend/` (Next standalone, hoặc Vercel build trực tiếp) | 443                        |
-| **API**           | **Render Web Service (Docker)** | Chạy `backend/Dockerfile`, tự chạy migration khi start             | `ghcr.io/<org>/brewlite-api:<commit-sha>`                  | 3001 nội bộ, 443 qua proxy |
-| **Database**      | **Neon PostgreSQL 16**          | Lưu trữ bền vững, SSL bắt buộc, connection pooling                 | `prisma/migrations/`                                       | 5432 (TLS, chỉ API)        |
-| **Registry**      | **GHCR**                        | Lưu image API (và web nếu deploy Docker), tag theo commit SHA      | `ghcr.io/<org>/brewlite-*`                                 | —                          |
-| **Secrets**       | Env của từng platform           | `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGIN`, `NEXT_PUBLIC_API_URL` | —                                                          | —                          |
-| **Local tooling** | Docker Compose                  | `postgres`, `adminer`, `backend`, `frontend` + healthcheck         | `docker-compose.yml`                                       | 5432/8080/3001/3000        |
+| Thành phần        | Nền tảng                        | Vai trò                                                                     | Artifact                                                                                 | Cổng                       |
+| ----------------- | ------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
+| **Web (PWA)**     | **Vercel**                      | Phục vụ Next.js 15 (App Router), CDN + HTTPS tự động                        | `apps/web/` (Next standalone khi Docker, hoặc Vercel build từ Root Directory `apps/web`) | 443                        |
+| **API**           | **Render Web Service (Docker)** | Chạy `apps/api/Dockerfile`, tự chạy migration khi start                     | `ghcr.io/<org>/brewlite-api:<commit-sha>`                                                | 3001 nội bộ, 443 qua proxy |
+| **Database**      | **Neon PostgreSQL 16**          | Lưu trữ bền vững, SSL bắt buộc, connection pooling                          | `apps/api/prisma/migrations/`                                                            | 5432 (TLS, chỉ API)        |
+| **Registry**      | **GHCR**                        | Lưu image API (và web nếu deploy Docker), tag theo commit SHA               | `ghcr.io/<org>/brewlite-*`                                                               | —                          |
+| **Secrets**       | Env của từng platform           | `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGIN`, `VNP_*`, `NEXT_PUBLIC_API_URL` | —                                                                                        | —                          |
+| **Local tooling** | Docker Compose                  | `postgres`, `adminer`, `backend`, `frontend` + healthcheck                  | `docker-compose.yml`                                                                     | 5432/8080/3001/3000        |
 
 ### 2.1. Truy vết về mã nguồn
 
-| Node trên sơ đồ                | Tệp nguồn                                                                   |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| API container                  | `backend/Dockerfile`, `backend/docker-entrypoint.sh`, `backend/src/main.ts` |
-| Health endpoint                | `backend/src/app.controller.ts` (`GET /health`)                             |
-| Migration + seed khi khởi động | `backend/docker-entrypoint.sh` → `prisma migrate deploy` + `prisma db seed` |
-| Web container                  | `frontend/Dockerfile` (Next.js standalone), `frontend/next.config.ts`       |
-| Local stack                    | `docker-compose.yml`, `docker-compose.dev.yml`                              |
-| CI                             | `.github/workflows/ci.yml`                                                  |
-| CD                             | `.github/workflows/cd.yml` (T5.3)                                           |
+| Node trên sơ đồ                | Tệp nguồn                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| API container                  | `apps/api/Dockerfile`, `apps/api/docker-entrypoint.sh`, `apps/api/src/main.ts` |
+| Health endpoint                | `apps/api/src/app.controller.ts` (`GET /health`, có kiểm tra DB `SELECT 1`)    |
+| Migration + seed khi khởi động | `apps/api/docker-entrypoint.sh` → `prisma migrate deploy` + `prisma db seed`   |
+| Web container                  | `apps/web/Dockerfile` (Next.js standalone), `apps/web/next.config.ts`          |
+| Local stack                    | `docker-compose.yml`, `docker-compose.dev.yml`                                 |
+| CI                             | `.github/workflows/ci.yml`                                                     |
+| CD                             | `.github/workflows/cd.yml` (T5.3)                                              |
 
 ---
 
@@ -52,15 +52,20 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 
 ### 3.1. API (Render)
 
-| Biến             | Bắt buộc | Ví dụ production                                                                 | Ghi chú                                                                 |
-| ---------------- | :------: | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`   |    ✔     | `postgresql://user:pass@ep-xxx.neon.tech/brewlite?sslmode=require&schema=public` | **Bắt buộc** `sslmode=require` với Neon                                 |
-| `JWT_SECRET`     |    ✔     | chuỗi ngẫu nhiên ≥ 32 ký tự                                                      | Sinh bằng `openssl rand -base64 48`; **không tái sử dụng** secret local |
-| `PORT`           |    ✔     | `3001`                                                                           | Render tự inject; giữ 3001 cho khớp healthcheck                         |
-| `CORS_ORIGIN`    |    ✔     | `https://brewlite.vercel.app`                                                    | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
-| `THROTTLE_TTL`   |    ○     | `60`                                                                             | Giây                                                                    |
-| `THROTTLE_LIMIT` |    ○     | `100`                                                                            | Request/phút                                                            |
-| `NODE_ENV`       |    ✔     | `production`                                                                     | Ẩn stack trace trong body lỗi 500                                       |
+| Biến              | Bắt buộc | Ví dụ production                                                                 | Ghi chú                                                                 |
+| ----------------- | :------: | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`    |    ✔     | `postgresql://user:pass@ep-xxx.neon.tech/brewlite?sslmode=require&schema=public` | **Bắt buộc** `sslmode=require` với Neon                                 |
+| `JWT_SECRET`      |    ✔     | chuỗi ngẫu nhiên ≥ 32 ký tự                                                      | Sinh bằng `openssl rand -base64 48`; **không tái sử dụng** secret local |
+| `PORT`            |    ✔     | `3001`                                                                           | Render tự inject; giữ 3001 cho khớp healthcheck                         |
+| `CORS_ORIGIN`     |    ✔     | `https://brewlite.vercel.app`                                                    | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
+| `THROTTLE_TTL`    |    ○     | `60`                                                                             | Giây (mặc định 60)                                                      |
+| `THROTTLE_LIMIT`  |    ○     | `100`                                                                            | Request/phút toàn cục (mặc định 100)                                    |
+| `NODE_ENV`        |    ✔     | `production`                                                                     | Ẩn stack trace lỗi 500; chặn `POST /payments/simulate`                  |
+| `BUILD_VERSION`   |    ○     | `1.0.0` hoặc `<commit-sha>`                                                      | Trả về ở trường `version` của `GET /health`                             |
+| `VNP_TMN_CODE`    |    ✔     | Mã merchant VNPay Sandbox                                                        | Lấy từ cổng dev VNPay; thiếu sẽ trả `503` khi gọi `vnpay/create-url`    |
+| `VNP_HASH_SECRET` |    ✔     | Secret HMAC-SHA512 VNPay Sandbox                                                 | **Secret — không commit**                                               |
+| `VNP_URL`         |    ○     | `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`                             | URL cổng thanh toán VNPay                                               |
+| `VNP_RETURN_URL`  |    ✔     | `https://brewlite.vercel.app/orders/vnpay-return`                                | URL redirect khách về FE sau khi thanh toán VNPay                       |
 
 ### 3.2. Web (Vercel)
 
@@ -92,9 +97,9 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
      - health check path: /health
 4. Chờ Render build + khởi động → docker-entrypoint.sh tự chạy migrate + seed
 5. Kiểm tra GET https://<api>/health → 200
-6. Vercel: import repo, root = frontend/
+6. Vercel: import repo, Root Directory = apps/web
      - env: NEXT_PUBLIC_API_URL = https://<api>
-7. Cập nhật CORS_ORIGIN của API = domain Vercel vừa cấp
+7. Cập nhật CORS_ORIGIN và VNP_RETURN_URL của API theo domain Vercel vừa cấp
 8. Kiểm tra end-to-end trên domain Vercel (menu → đặt đơn → thanh toán)
 9. Ghi URL vào README.md và docs/release-notes.md
 ```
@@ -120,20 +125,22 @@ Nguyên tắc:
 
 1. **Image bất biến:** không dùng tag `latest` cho production; luôn gắn `<commit-sha>` (+ `v1.0.0` nếu là release).
 2. **Migration an toàn:** `docker-entrypoint.sh` chạy `prisma migrate deploy` trước khi start — idempotent, không sinh migration mới.
-3. **Smoke test bắt buộc:** `GET /health` phải trả 200 trong 60 giây, nếu không → pipeline đỏ, giữ bản cũ.
+3. **Smoke test bắt buộc:** `GET /health` phải trả `200` trong tối đa **5 phút** (30 lần thử × 10 giây trong `.github/workflows/cd.yml`), nếu không → pipeline đỏ, giữ bản cũ.
 4. **Không deploy trực tiếp bằng tay** lên production ngoài pipeline (trừ khi rollback khẩn cấp có ghi chép).
 
 ---
 
 ## 6. Health check
 
-```
-GET /health  →  200
+```json
+GET /health  →  200 OK
 {
   "status": "ok",
   "timestamp": "2026-11-10T10:00:00.000Z",
   "uptime": 123.45,
-  "service": "brewlite-backend"
+  "service": "brewlite-backend",
+  "database": "connected",
+  "version": "1.0.0"
 }
 ```
 
@@ -143,7 +150,7 @@ GET /health  →  200
 | Render health check          | 30s            | Platform restart container                           |
 | CD smoke test                | sau mỗi deploy | Pipeline đỏ, cảnh báo rollback                       |
 
-> `GET /health` hiện **không** kiểm tra kết nối DB. Nếu cần phát hiện DB chết sớm, bổ sung `SELECT 1` qua Prisma (Task 5.2-c) — nhưng giữ endpoint phản hồi nhanh, không chặn khi DB chậm.
+> `GET /health` chạy `SELECT 1` qua Prisma (`apps/api/src/app.controller.ts`): khi DB mất kết nối, endpoint trả HTTP **503 Service Unavailable** với `status: "error"`, `database: "disconnected"`. Frontend cũng có rewrite `/health → ${NEXT_PUBLIC_API_URL}/health` trong `apps/web/next.config.ts`.
 
 ---
 

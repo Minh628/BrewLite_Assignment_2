@@ -100,7 +100,7 @@
    → **201** `subtotal: 184000, discount: 18400, total: 165600, status: PENDING`.
 4. Thanh toán đơn đó qua **VNPay** (`vnp_ResponseCode=00`) → **`/auth/me`** cho thấy `loyaltyPoints: 16` (`floor(165600 / 10000)`).
 
-> Nếu đã làm stretch **PB-27** thì làm bước 1–3 này ngay trên UI `/checkout`.
+> **Lưu ý cập nhật:** Tính năng nhập mã giảm giá trên UI `/checkout` (**PB-27**) đã hoàn thành, có thể demo trực tiếp nhập `BREW10` / `HETHAN` / `GIAM15K` ngay trên giao diện Checkout hoặc qua Swagger.
 
 ### (2 phút) Idempotency — gửi lặp không tạo đơn trùng
 
@@ -117,7 +117,7 @@
 - `PATCH /orders/:id/status` `PAID → PREPARING → READY → COMPLETED` → 3 × **200**.
 - Thử `READY → PREPARING` → **409 `INVALID_TRANSITION`**. Thử bằng token khách → **403**. _(10.1 — M2, M5)_
 
-> Nếu đã làm stretch **PB-32a** thì thao tác trên trang `/barista`.
+> **Lưu ý cập nhật:** Giao diện quầy pha chế `/barista` (**PB-32a**) đã hoàn thành (`npm run dev:barista` ở `:3002/barista`), có thể thao tác trực tiếp trên bảng Kanban 3 cột.
 
 **M2** mở trang xác nhận `/orders/[id]`; **M5** mở "Đơn của tôi" `/orders` → trạng thái `COMPLETED`, phân trang đúng. _(Task 9)_
 
@@ -131,7 +131,7 @@
 | (b) Idempotency tạo đơn + điểm thưởng chỉ cộng 1 lần (M4) | xanh    |
 | (c) 20 request đồng thời với tồn kho 5 → đúng 5 đơn (M1)  | xanh    |
 
-Tổng: **208 test** xanh.
+Tổng: **300+ test** backend & frontend xanh (kèm E2E Playwright `apps/web/e2e/checkout.spec.ts`).
 
 ### (1 phút) Kết thúc
 

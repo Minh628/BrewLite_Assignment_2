@@ -3,12 +3,12 @@ title Deployment Diagram - BrewLite (Production target: Vercel + Render + Neon +
 
 ' ============================================================
 ' Nguồn sự thật cho sơ đồ này:
-'   - backend/Dockerfile          (multi-stage, ENTRYPOINT docker-entrypoint.sh, EXPOSE 3001)
-'   - frontend/Dockerfile         (Next.js standalone, EXPOSE 3000)
-'   - backend/docker-entrypoint.sh (prisma migrate deploy -> db seed -> node dist/main.js)
-'   - docker-compose.yml          (4 service + healthcheck, dùng cho local/CI)
+'   - apps/api/Dockerfile           (multi-stage, ENTRYPOINT docker-entrypoint.sh, EXPOSE 3001)
+'   - apps/web/Dockerfile           (Next.js standalone khi DOCKER_BUILD=true, EXPOSE 3000)
+'   - apps/api/docker-entrypoint.sh (prisma migrate deploy -> db seed -> node dist/main.js)
+'   - docker-compose.yml            (4 service + healthcheck, dùng cho local/CI)
 '   - docs/architecture/overview.md §4 (triển khai)
-'   - GET /health                 (app.controller.ts)
+'   - GET /health                   (apps/api/src/app.controller.ts — kiểm tra DB SELECT 1)
 ' Phương án nền tảng là ĐỀ XUẤT, cập nhật khi nhóm chốt platform khác.
 ' ============================================================
 
@@ -48,7 +48,7 @@ node "Vercel (Edge + Serverless)" as vercel {
 
 node "Render (Docker Runtime)" as render {
   component "NestJS API container\nimage: ghcr.io/<org>/brewlite-api:<sha>\nENTRYPOINT docker-entrypoint.sh\nmigrate deploy → seed → node dist/main.js\nPORT 3001 (chỉ nhận traffic HTTPS từ Render proxy)" as api
-  component "GET /health\n→ 200 {status, uptime, service}" as health
+  component "GET /health\n→ 200 {status, uptime, service, database, version}" as health
 }
 
 node "Neon (Managed PostgreSQL 16)" as neon {
@@ -57,7 +57,7 @@ node "Neon (Managed PostgreSQL 16)" as neon {
 }
 
 node "Secret / Env của platform" as secrets {
-  artifact "JWT_SECRET\nDATABASE_URL\nCORS_ORIGIN\nTHROTTLE_TTL / THROTTLE_LIMIT" as envs
+  artifact "JWT_SECRET · DATABASE_URL\nCORS_ORIGIN · THROTTLE_*\nVNP_TMN_CODE · VNP_HASH_SECRET" as envs
 }
 
 ' ---------- Luồng ----------
@@ -71,9 +71,9 @@ localStack ..> repo : git pull
 
 repo --> actions : push / pull_request / tag
 actions --> ghcr : build & push image (tag = commit SHA)
-actions --> api : deploy hook (Render)
-actions --> web : deploy hook (Vercel)
-actions ..> health : smoke test sau deploy
+actions --> api : deploy hook (RENDER_DEPLOY_HOOK)
+repo --> web : Git integration auto-deploy (Vercel, Root: apps/web)
+actions ..> health : smoke test sau deploy (tối đa 5 phút)
 
 web --> api : HTTPS\nfetch JSON + Bearer JWT\nNEXT_PUBLIC_API_URL
 api --> db : TCP 5432 (TLS)\nPrisma Client

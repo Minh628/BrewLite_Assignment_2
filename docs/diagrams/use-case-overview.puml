@@ -42,13 +42,13 @@ rectangle "BrewLite System" as System {
   package "Đơn của khách" as PkgOrders {
     usecase "UC-10 Xem lịch sử đơn" as UC10
     usecase "UC-11 Theo dõi trạng thái đơn" as UC11
-    usecase "UC-12 Hủy đơn (PENDING)" as UC12
+    usecase "UC-12 Hủy đơn\n(PENDING / PAYMENT_FAILED / PAID)" as UC12
   }
 
   package "Quầy pha chế" as PkgBarista {
     usecase "UC-13 Xem hàng đợi quầy" as UC13
     usecase "UC-14 Chuyển trạng thái đơn" as UC14
-    usecase "UC-15 Hủy đơn (PAID+)" as UC15
+    usecase "UC-15 Hủy đơn (nhân viên — API)" as UC15
   }
 
   package "Quản lý dữ liệu\n(ngoài UI — qua Adminer / prisma studio)" as PkgAdmin {
@@ -56,7 +56,7 @@ rectangle "BrewLite System" as System {
   }
 }
 
-actor "Mock Payment Gateway\n(external)" as Gateway
+actor "VNPay Sandbox v2.1.0\n(+ Mock Gateway test)" as Gateway
 
 ' Customer relationships
 Customer --> UC01
@@ -92,7 +92,7 @@ UC14 ..> UC08 : <<include>>
 UC15 ..> UC08 : <<include>>
 
 ' External actor
-UC06 --> Gateway : POST /payments
+UC06 --> Gateway : VNPay Sandbox\n(+ POST /payments mock)
 
 note bottom of UC06
   Luồng chính: FR-13..FR-20

@@ -34,13 +34,14 @@
 
 ### 2.2 Chưa đạt (chuyển stretch / Assignment 2 wrap-up)
 
-| Hạng mục                                           | Trạng thái                                              | Nơi ghi nhận                                         |
-| -------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------- |
-| UI quầy `/barista` (stretch 1, PB-32a)             | ✅ **Đã làm bù** sau Sprint 3 (commit `42e7b85`, 07/11) | README mục "Giao diện quầy pha chế & tài khoản test" |
-| Ô nhập mã giảm giá UI (PB-27)                      | ❌ Chưa làm — API `/promotions/validate` có; UI thiếu   | Chuyển backlog Sau MVP                               |
-| E2E Playwright luồng end-to-end (PB-28 / T5.2-d)   | ⚠️ Lên kế hoạch 12/11                                   | `docs/Assignment2-TaskAssignment.md` Hải Lý          |
-| Deployment production + CD pipeline (T5.3, T5.4-b) | ⚠️ Chuẩn bị staging 12/11, promote prod 13/11           | `docs/Assignment2-TaskAssignment.md` Hoàng Tịnh      |
-| `docs/deployment.md` (sub-task 31.2)               | ❌ Chưa làm — chỉ `release-notes.md` có                 | Flag ở session 07/11, chờ M5                         |
+| Hạng mục                                         | Trạng thái                                                                         | Nơi ghi nhận                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------- |
+| UI quầy `/barista` (stretch 1, PB-32a)           | ✅ **Đã hoàn thành** (commit `42e7b85`)                                            | README & `apps/web/src/app/barista/page.tsx`      |
+| Ô nhập mã giảm giá UI (PB-27)                    | ✅ **Đã hoàn thành** (bổ sung sau Sprint 3)                                        | `apps/web/src/app/checkout/page.tsx`              |
+| Hủy đơn hàng API + UI khách (PB-25)              | ✅ **Đã hoàn thành** (`POST /orders/:id/cancel` + modal hủy trên `/orders/[id]`)   | `apps/api/src/orders/`, `orders/[id]/page.tsx`    |
+| E2E Playwright luồng end-to-end (PB-28 / T5.2-d) | ✅ **Đã hoàn thành** (chạy trong CI)                                               | `apps/web/e2e/checkout.spec.ts`                   |
+| `docs/deployment.md` (sub-task 31.2)             | ✅ **Đã hoàn thành**                                                               | `docs/deployment.md` + `docs/runbook-rollback.md` |
+| Deployment production (T5.4-b)                   | ⏳ Đã sẵn `cd.yml` (GHCR + Render hook + smoke test), chờ chốt platform & URL prod | `.github/workflows/cd.yml`, `docs/deployment.md`  |
 
 ---
 
@@ -177,13 +178,13 @@ Commit tiêu biểu (xem `git log --oneline origin/main`):
 
 **Template để cập nhật:**
 
-- Hạng mục đã deliver tới 14/11:
-  - [ ] URL production HTTPS truy cập được
-  - [ ] `GET /health` prod trả 200
-  - [ ] Video demo end-to-end
-  - [ ] README hoàn chỉnh + rollback guide
-  - [ ] `docs/deployment.md` (31.2)
-  - [ ] Traceability matrix v2 final
+- Hạng mục đã deliver:
+  - [ ] URL production HTTPS truy cập được (chờ bật secrets platform)
+  - [ ] `GET /health` prod trả 200 (đã chạy local/Docker + `SELECT 1`)
+  - [x] Video demo end-to-end (`docs/evidence/brewlite-demo-desktop.mp4`, `brewlite-demo-mobile.mp4`)
+  - [x] README hoàn chỉnh + rollback guide (`docs/runbook-rollback.md`)
+  - [x] `docs/deployment.md` (31.2)
+  - [x] Traceability matrix v2.0 đồng bộ mã nguồn (`docs/traceability-matrix.md`)
 
 - Phản hồi giảng viên tại nghiệm thu: _(chờ)_
 - Điểm tự đánh giá nhóm: _(chờ)_

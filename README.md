@@ -4,10 +4,10 @@
 
 ## Stack
 
-- Frontend: Next.js App Router, React, TypeScript, Tailwind CSS, TanStack Query, Zustand
-- Backend: NestJS REST, Prisma ORM, PostgreSQL, class-validator, Passport JWT, bcrypt
-- Thanh toán: Mock Payment Service (ví/thẻ)
-- DevOps: Docker Compose, npm workspaces
+- Frontend: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, TanStack Query, Zustand
+- Backend: NestJS 11 REST, Prisma 6 ORM, PostgreSQL 16, class-validator, Passport JWT, bcrypt
+- Thanh toán: VNPay Sandbox v2.1.0 (HMAC-SHA512) + Mock Payment Gateway (cho automated test)
+- DevOps: Docker Compose, npm workspaces, GitHub Actions (CI/CD)
 
 ## Cấu trúc
 
@@ -21,7 +21,7 @@ BrewLite_Assignment_2/           # npm workspaces monorepo
 │  │     ├─ app/                  # routes: /menu, /cart, /checkout, /orders, /barista, /login, /register
 │  │     ├─ components/           # Button, Input, Header, SizeSelector, ToppingSelector, StatusBadge, ...
 │  │     ├─ store/                # Zustand: auth (persist + cookie mirror), cart
-│  │     ├─ lib/                  # api.ts, types.ts, pricing.ts, format.ts, authSchemas.ts
+│  │     ├─ lib/                  # api.ts, types.ts, pricing.ts, format.ts, auth-schemas.ts
 │  │     └─ middleware.ts         # route guard /checkout
 │  └─ api/                        # @brewlite/backend — NestJS 11
 │     ├─ prisma/                  # schema.prisma, migrations, seed.ts
@@ -115,7 +115,7 @@ Có thể bỏ qua UI quầy bằng cách gọi trực tiếp `PATCH /orders/:id
 - **PB-14 (Sub-task 14.3): CORS, Health Check & Quy ước API**
   - Cấu hình CORS linh hoạt theo biến môi trường `CORS_ORIGIN`, bật credentials và mở các header quan trọng như `Idempotency-Key`.
   - Triển khai endpoint `GET /health` trả về mã HTTP 200 kèm uptime và trạng thái service.
-  - Ban hành tài liệu quy ước API chi tiết tại [`docs/api-conventions.md`](./docs/api-conventions.md).
+  - Ban hành tài liệu hợp đồng & quy ước API chi tiết tại [`docs/api-contract.md`](./docs/api-contract.md).
 - **PB-22 (Sub-task 22.1 & 22.2): Bảo mật API, Helmet, Rate-limiting & Che giấu Stack Trace**
   - Tích hợp `helmet` tại `main.ts` cấu hình các HTTP security headers tiêu chuẩn (`X-Content-Type-Options`, `X-Frame-Options`,...).
   - Cấu hình `@nestjs/throttler` chống brute-force cho route `POST /auth/login`: tối đa 5 requests/phút (request thứ 6 trả về HTTP 429 Too Many Requests theo tiêu chí AT-22).
@@ -139,8 +139,9 @@ Có thể bỏ qua UI quầy bằng cách gọi trực tiếp `PATCH /orders/:id
   ```json
   {
     "user": {
-      "id": "cuid_string",
-      "email": "user@brewlite.vn"
+      "id": 1,
+      "email": "user@brewlite.vn",
+      "role": "CUSTOMER"
     },
     "accessToken": "jwt_token_string"
   }
@@ -309,21 +310,23 @@ docker compose up --build
 
 **Public:**
 
-- `GET /health`
+- `GET /health` (kèm kiểm tra DB `SELECT 1` và `version`)
 - `GET /products`, `GET /products/:id`, `GET /categories`, `GET /toppings`
 - `POST /auth/register`, `POST /auth/login`
-- `POST /promotions/validate`
+- `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return` (VNPay callback)
 
 **Cần JWT (CUSTOMER):**
 
 - `GET /auth/me`
-- `POST /orders` (header `Idempotency-Key`), `GET /orders/me`, `GET /orders/:id`
-- `POST /payments` (header `Idempotency-Key`)
+- `POST /promotions/validate`
+- `POST /orders` (header `Idempotency-Key`), `GET /orders/me`, `GET /orders/:id`, `POST /orders/:id/cancel`
+- `POST /payments/vnpay/create-url` (VNPay Sandbox) · `POST /payments` (header `Idempotency-Key`, Mock Gateway cho test)
 
 **Cần JWT role BARISTA/ADMIN:**
 
-- `GET /orders/queue` — hàng đợi quầy (đơn PAID/PREPARING/READY, FIFO)
-- `PATCH /orders/:id/status` — chuyển trạng thái (PREPARING / READY / COMPLETED)
+- `GET /orders/queue` — hàng đợi quầy (đơn `PAID`/`PREPARING`/`READY`, FIFO)
+- `PATCH /orders/:id/status` — chuyển trạng thái (`PREPARING` / `READY` / `COMPLETED`)
+- `POST /orders/:id/cancel` — hủy đơn tại quầy (khi đơn còn ở `PENDING`/`PAYMENT_FAILED`/`PAID`)
 
 ## Lệnh hữu ích
 
