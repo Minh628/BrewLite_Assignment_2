@@ -13,6 +13,7 @@ describe('OrderStatusService (Sub-task 10.1b)', () => {
     total: 70000,
     subtotal: 70000,
     discount: 0,
+    promotionId: null,
     promoCode: null,
     pointsEarned: 0,
     idempotencyKey: null,

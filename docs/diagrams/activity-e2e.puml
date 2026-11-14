@@ -3,6 +3,7 @@ title Activity Diagram - Quy trình Đặt món và Thanh toán End-to-End (Brew
 skinparam conditionStyle insideCondition
 skinparam shadowing false
 skinparam defaultTextAlignment center
+skinparam wrapWidth 210
 skinparam ArrowColor #2C3E50
 skinparam ActivityBorderColor #2C3E50
 skinparam ActivityBackgroundColor #FFFFFF
@@ -143,6 +144,7 @@ if (Giao dịch thanh toán thành công (ResponseCode = '00')?) then (Thành c�
   :Xác nhận hoàn thành đơn: COMPLETED;
   stop
 else (Thất bại / Hết hạn / Khách hủy)
+  |Hệ thống NestJS (API & Services)|
   :Ghi nhận Payment FAILED;
   :Cập nhật trạng thái Order -> PAYMENT_FAILED;
   |Giao diện Next.js (Web Frontend)|

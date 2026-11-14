@@ -13,11 +13,9 @@ prisma/*.db
 .DS_Store
 .vscode/
 .agents/
-/frontend/test-results/
-<<<<<<< HEAD
+# Kết quả Playwright (video/ảnh/report) — không commit
+apps/web/test-results/
+apps/web/playwright-report/
 graphify-out/
 .archify/
-=======
-/frontend/playwright-report/
-graphify-out/
->>>>>>> origin/feature/t5.2-d-playwright-e2e
+GEMINI.md

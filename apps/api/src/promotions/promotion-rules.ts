@@ -19,6 +19,7 @@ export type PromoErrorCode = (typeof PROMO_ERROR)[keyof typeof PROMO_ERROR];
  * Dùng kiểu cấu trúc để test thuần túy không cần Prisma.
  */
 export interface PromotionLike {
+  id: number;
   code: string;
   type: DiscountType;
   /** PERCENT: 1–100 · FIXED: số tiền VND */

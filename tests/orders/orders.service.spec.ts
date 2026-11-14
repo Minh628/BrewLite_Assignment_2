@@ -133,10 +133,10 @@ function createPrismaFake(promotions: Row[] = []) {
               where,
               data,
             }: {
-              where: { code: string };
+              where: { id?: number; code?: string };
               data: { usedCount: { increment?: number; decrement?: number } };
             }) => {
-              const promo = txPromotions.find((p) => p.code === where.code);
+              const promo = txPromotions.find((p) => matchesPromo(p, where));
               if (!promo) throw new Error('Promotion không tồn tại');
               if (data.usedCount.increment != null)
                 promo.usedCount = (promo.usedCount as number) + data.usedCount.increment;
@@ -150,15 +150,20 @@ function createPrismaFake(promotions: Row[] = []) {
               where,
               data,
             }: {
-              where: { code: string; usedCount?: { lt: number } };
-              data: { usedCount: { increment: number } };
+              where: { id?: number; code?: string; usedCount?: { lt?: number; gt?: number } };
+              data: { usedCount: { increment?: number; decrement?: number } };
             }) => {
-              const promo = txPromotions.find((p) => p.code === where.code);
+              const promo = txPromotions.find((p) => matchesPromo(p, where));
               if (!promo) return Promise.resolve({ count: 0 });
-              if (where.usedCount && !((promo.usedCount as number) < where.usedCount.lt)) {
+              const used = promo.usedCount as number;
+              if (where.usedCount?.lt != null && !(used < where.usedCount.lt)) {
                 return Promise.resolve({ count: 0 });
               }
-              promo.usedCount = (promo.usedCount as number) + data.usedCount.increment;
+              if (where.usedCount?.gt != null && !(used > where.usedCount.gt)) {
+                return Promise.resolve({ count: 0 });
+              }
+              promo.usedCount =
+                used + (data.usedCount.increment ?? 0) - (data.usedCount.decrement ?? 0);
               return Promise.resolve({ count: 1 });
             },
           ),
@@ -187,6 +192,12 @@ function prismaError(code: string) {
     code,
     clientVersion: 'test',
   });
+}
+
+/** Khớp promotion theo id (FK mới) hoặc code. */
+function matchesPromo(p: Row, where: { id?: number; code?: string }): boolean {
+  if (where.id != null) return p.id === where.id;
+  return p.code === where.code;
 }
 
 function promoRow(overrides: Row = {}) {

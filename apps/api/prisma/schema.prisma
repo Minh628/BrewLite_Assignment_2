@@ -124,7 +124,10 @@ model Order {
   total          Int         @default(0) // Số tiền phải trả = subtotal − discount
   subtotal       Int         @default(0) // Σ lineTotal ban đầu
   discount       Int         @default(0) // Số tiền giảm
-  promoCode      String? // Mã giảm giá đã áp (IN HOA)
+  promotionId    Int? // FK tới Promotion đã áp (null nếu không dùng mã)
+  // Giữ Restrict mặc định: không cho xóa Promotion đã dùng trong đơn (chỉ tắt isActive)
+  promotion      Promotion?  @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  promoCode      String? // Snapshot mã giảm giá tại thời điểm đặt (IN HOA)
   pointsEarned   Int         @default(0) // Điểm tích lũy khi PAID
   idempotencyKey String? // Khóa chống tạo trùng đơn
   createdAt      DateTime    @default(now())
@@ -134,6 +137,7 @@ model Order {
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
+  @@index([promotionId])
   // Chỉ mục phục vụ truy vấn hàng đợi pha chế FIFO (GET /orders/queue)
   @@index([status, createdAt])
 }
@@ -150,6 +154,7 @@ model Promotion {
   usageLimit  Int?
   usedCount   Int          @default(0)
   isActive    Boolean      @default(true)
+  orders      Order[]
 
   // Chỉ mục kiểm tra nhanh hiệu lực của mã khuyến mãi
   @@index([isActive, startsAt, endsAt])

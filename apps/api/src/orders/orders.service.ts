@@ -107,6 +107,7 @@ export class OrdersService {
             status: OrderStatus.PENDING,
             subtotal: pricing.subtotal,
             discount,
+            promotionId: validated?.promotionId ?? null,
             promoCode: validated?.code ?? null,
             total,
             idempotencyKey: idempotencyKey ?? null,
@@ -358,7 +359,7 @@ export class OrdersService {
   ): Promise<UpdatedOrderStatusDto> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      select: { id: true, userId: true, promoCode: true, status: true },
+      select: { id: true, userId: true, promotionId: true, status: true },
     });
 
     if (!order) {
@@ -381,8 +382,8 @@ export class OrdersService {
       );
 
       // Nếu đơn có áp dụng voucher, hoàn trả 1 lượt sử dụng cho hệ thống
-      if (order.promoCode) {
-        await this.promotionsService.releaseUsage(tx, order.promoCode);
+      if (order.promotionId != null) {
+        await this.promotionsService.releaseUsage(tx, order.promotionId);
       }
 
       return updatedOrder;

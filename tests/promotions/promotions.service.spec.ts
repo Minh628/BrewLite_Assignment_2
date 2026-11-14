@@ -43,6 +43,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
     it('PERCENT 10% trên 178.000đ → giảm 17.800đ (trace demo Sprint 3)', async () => {
       const { service } = createService();
       await expect(service.validate('brew10', 178000, NOW)).resolves.toEqual({
+        promotionId: 1,
         code: 'BREW10',
         discount: 17800,
       });
@@ -52,6 +53,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
     it('PERCENT 50% trên 100.000đ nhưng trần 20.000đ → chỉ giảm 20.000đ', async () => {
       const { service } = createService(promo({ value: 50, maxDiscount: 20000 }));
       await expect(service.validate('BREW10', 100000, NOW)).resolves.toEqual({
+        promotionId: 1,
         code: 'BREW10',
         discount: 20000,
       });
@@ -63,6 +65,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
         promo({ code: 'GIAM15K', type: DiscountType.FIXED, value: 15000, minOrder: 100000 }),
       );
       await expect(service.validate('giam15k', 100000, NOW)).resolves.toEqual({
+        promotionId: 1,
         code: 'GIAM15K',
         discount: 15000,
       });
@@ -73,6 +76,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
         promo({ code: 'GIAM15K', type: DiscountType.FIXED, value: 15000 }),
       );
       await expect(service.validate('GIAM15K', 9000, NOW)).resolves.toEqual({
+        promotionId: 1,
         code: 'GIAM15K',
         discount: 9000,
       });
@@ -82,6 +86,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
       const { service } = createService(promo({ value: 15, maxDiscount: null }));
       // 33333 * 15% = 4999.95 → floor = 4999
       await expect(service.validate('BREW10', 33333, NOW)).resolves.toEqual({
+        promotionId: 1,
         code: 'BREW10',
         discount: 4999,
       });
@@ -145,7 +150,7 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
       await createService(promotion).service.consumeUsage(tx as never, promotion);
 
       expect(tx.promotion.updateMany).toHaveBeenCalledWith({
-        where: { code: 'BREW10', usedCount: { lt: 5 } },
+        where: { id: 1, usedCount: { lt: 5 } },
         data: { usedCount: { increment: 1 } },
       });
       expect(tx.promotion.update).not.toHaveBeenCalled();
@@ -178,18 +183,18 @@ describe('PromotionsService (Sub-task 10.4a)', () => {
       await createService(promotion).service.consumeUsage(tx as never, promotion);
 
       expect(tx.promotion.update).toHaveBeenCalledWith({
-        where: { code: 'BREW10' },
+        where: { id: 1 },
         data: { usedCount: { increment: 1 } },
       });
     });
   });
 
   describe('releaseUsage (hoàn lượt khi CANCELLED)', () => {
-    it('giảm usedCount theo mã', async () => {
-      const tx = { promotion: { update: jest.fn(() => Promise.resolve({})) } };
-      await createService().service.releaseUsage(tx as never, 'BREW10');
-      expect(tx.promotion.update).toHaveBeenCalledWith({
-        where: { code: 'BREW10' },
+    it('giảm usedCount theo promotionId, không bao giờ giảm âm', async () => {
+      const tx = { promotion: { updateMany: jest.fn(() => Promise.resolve({ count: 1 })) } };
+      await createService().service.releaseUsage(tx as never, 1);
+      expect(tx.promotion.updateMany).toHaveBeenCalledWith({
+        where: { id: 1, usedCount: { gt: 0 } },
         data: { usedCount: { decrement: 1 } },
       });
     });

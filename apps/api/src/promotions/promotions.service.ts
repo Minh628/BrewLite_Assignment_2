@@ -11,6 +11,7 @@ import {
 import { computeDiscount, normalizePromoCode, PromotionLike } from './promotion-rules';
 
 export interface ValidatedPromotion {
+  promotionId: number;
   code: string;
   discount: number;
 }
@@ -79,7 +80,7 @@ export class PromotionsService {
       throw promoExhausted(code);
     }
 
-    return { code, discount: computeDiscount(promotion, subtotal) };
+    return { promotionId: promotion.id, code, discount: computeDiscount(promotion, subtotal) };
   }
 
   /**
@@ -93,14 +94,14 @@ export class PromotionsService {
   ): Promise<void> {
     if (promotion.usageLimit == null) {
       await tx.promotion.update({
-        where: { code: promotion.code },
+        where: { id: promotion.id },
         data: { usedCount: { increment: 1 } },
       });
       return;
     }
 
     const result = await tx.promotion.updateMany({
-      where: { code: promotion.code, usedCount: { lt: promotion.usageLimit } },
+      where: { id: promotion.id, usedCount: { lt: promotion.usageLimit } },
       data: { usedCount: { increment: 1 } },
     });
 
@@ -113,16 +114,10 @@ export class PromotionsService {
    * Hoàn lượt khi đơn bị CANCELLED (Mục 11.4: "hoàn lượt khi CANCELLED").
    * Kiểm tra trước usedCount > 0 để không bao giờ giảm âm làm vi phạm CHECK ("usedCount" >= 0).
    */
-  async releaseUsage(tx: Pick<PrismaService, 'promotion'>, code: string): Promise<void> {
-    if (typeof tx.promotion.findUnique === 'function') {
-      const existing = await tx.promotion.findUnique({ where: { code } });
-      if (!existing || existing.usedCount <= 0) {
-        return;
-      }
-    }
-
-    await tx.promotion.update({
-      where: { code },
+  async releaseUsage(tx: Pick<PrismaService, 'promotion'>, promotionId: number): Promise<void> {
+    // updateMany có điều kiện usedCount > 0: an toàn khi chạy song song, không bao giờ giảm âm
+    await tx.promotion.updateMany({
+      where: { id: promotionId, usedCount: { gt: 0 } },
       data: { usedCount: { decrement: 1 } },
     });
   }

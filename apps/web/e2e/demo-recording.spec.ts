@@ -49,8 +49,9 @@ async function runFullDemoFlow(page: Page, modeLabel: string) {
       res.status() === 201
     ) {
       try {
-        const data = (await res.json()) as { orderId?: number };
-        if (data.orderId) createdOrderId = data.orderId;
+        const data = (await res.json()) as { orderId?: number; id?: number };
+        const id = data.orderId ?? data.id;
+        if (id) createdOrderId = id;
       } catch {}
     }
   });
@@ -184,6 +185,21 @@ async function runFullDemoFlow(page: Page, modeLabel: string) {
   );
   await expect(page.getByText(/Giao dịch không thành công/)).toBeVisible({ timeout: 15000 });
   await pause(page, 1500);
+
+  // Fallback lấy orderId từ nút "Xem đơn hàng #<id>" hoặc query vnp_TxnRef nếu response POST /orders bị hủy trước khi đọc xong do redirect sang VNPay
+  if (!createdOrderId) {
+    const viewOrderBtn = page.getByRole('button', { name: /Xem đơn hàng #\d+/ });
+    const btnText = await viewOrderBtn.textContent().catch(() => null);
+    const match = btnText?.match(/#(\d+)/);
+    if (match) {
+      createdOrderId = Number(match[1]);
+    } else {
+      const txnRef = new URL(page.url()).searchParams.get('vnp_TxnRef');
+      const parsed = Number(txnRef?.split('_')[0]);
+      if (!Number.isNaN(parsed) && parsed > 0) createdOrderId = parsed;
+    }
+  }
+  expect(createdOrderId).toBeTruthy();
 
   await page.goto(`/orders/${createdOrderId}`);
   await expect(page.getByTestId('status-badge')).toHaveAttribute('data-status', 'PAYMENT_FAILED', {

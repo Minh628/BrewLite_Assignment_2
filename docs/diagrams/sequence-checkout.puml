@@ -2,6 +2,7 @@
 autonumber
 title Sequence Diagram - Use Case Checkout & VNPay Payment Flow (BrewLite)
 skinparam BoxPadding 10
+skinparam maxMessageSize 220
 <style>
 participant {
   Padding 8
@@ -9,86 +10,140 @@ participant {
 </style>
 
 actor "Customer" as User
-boundary "Next.js UI\n(/checkout)" as FE
+boundary "Next.js UI\n(/checkout &\n/orders/vnpay-return)" as FE
 control "OrdersController" as OC
 control "PaymentsController" as PC
 entity "OrdersService" as OS
+entity "PricingService" as PrS
+entity "PromotionsService" as PmS
 entity "StockService" as SS
 entity "OrderStatusService" as OStS
+entity "LoyaltyService\n(LoyaltyHooks)" as LS
 entity "VnpayService" as VS
 database "PostgreSQL\n(Prisma ORM)" as DB
 boundary "VNPay Gateway\n(Sandbox v2.1.0)" as Gateway
 
-== 1. Khởi tạo đơn hàng & Kiểm soát tồn kho đồng thời (OCC) ==
+== 1. Khởi tạo đơn hàng (Idempotency, Pricing, Promotion & Stock OCC) ==
 
-User -> FE: Nhấn "Thanh toán ngay"
+User -> FE: Nhấn "Tiến hành thanh toán qua VNPay"
 activate User
 activate FE
 
-FE -> OC: POST /orders\nHeader: Authorization: Bearer <JWT>\nHeader: Idempotency-Key: <key-uuid>\nBody: { items, promoCode }
+FE -> OC: POST /orders\nHeader: Bearer <JWT>, Idempotency-Key: <uuid>\nBody: { items, promoCode? }
 activate OC
 
-OC -> OC: JwtAuthGuard: Giải mã JWT lấy userId
+OC -> OC: JwtAuthGuard: xác thực JWT lấy userId
 OC -> OS: create(userId, dto, { idempotencyKey })
 activate OS
 
+' Kiểm tra fast-path chống tạo trùng đơn theo (userId, idempotencyKey)
 OS -> DB: findUnique(Order where { userId_idempotencyKey })
 activate DB
-DB --> OS: null (Chưa tạo đơn)
+DB --> OS: existingOrder | null
 deactivate DB
 
-OS -> OS: PricingService tính giá từ DB & PromotionsService.evaluate()
-OS -> DB: Mở $transaction
+alt #LightYellow Đã tồn tại đơn với cùng (userId, idempotencyKey)
+    OS --> OC: CreateOrderResult { ..., replayed: true }
+    OC --> FE: 200 OK (Header: Idempotent-Replayed: true)\n{ orderId, status, total }
+else #White Chưa có đơn (null) -> Tạo đơn mới
+    ' 1.1 Server tự tính giá từ DB (Single Source of Truth)
+    OS -> PrS: calculateOrderPricing(items)
+    activate PrS
+    PrS -> DB: Truy vấn Product, ProductSize, Topping (isActive = true)
+    activate DB
+    DB --> PrS: Dữ liệu giá gốc, phụ thu size & topping
+    deactivate DB
+    PrS --> OS: OrderPricingResult { subtotal, items }
+    deactivate PrS
+
+    ' 1.2 Kiểm tra mã khuyến mãi (nếu khách có nhập promoCode)
+    opt Có dto.promoCode
+        OS -> PmS: findPromotion(promoCode) & evaluate(promotion, subtotal)
+        activate PmS
+        PmS -> DB: findUnique(Promotion where code)
+        activate DB
+        DB --> PmS: promotion | null
+        deactivate DB
+        alt #LightPink Mã không hợp lệ (không tồn tại / hết hạn / chưa đủ minOrder / hết lượt)
+            PmS --> OS: throw PromotionException (400 PROMO_*)
+            OS --> OC: throw BadRequestException
+            OC --> FE: 400 Bad Request { code: "PROMO_*" }
+            FE --> User: Hiển thị lỗi mã khuyến mãi, giữ nguyên giỏ hàng
+        else #LightGreen Mã hợp lệ
+            PmS --> OS: ValidatedPromotion { promotionId, code, discount }
+        end
+        deactivate PmS
+    end
+
+    ' 1.3 Mở transaction tạo đơn, giữ tồn kho OCC và tiêu thụ lượt mã
+    OS -> DB: Mở $transaction
+    activate DB
+    OS -> DB: order.create(PENDING, promotionId, promoCode, total)\n+ orderItem.create (kèm OrderItemTopping)
+
+    OS -> SS: reserve(tx, items)
+    activate SS
+    note over SS, DB
+      Optimistic Locking (OCC, retry tối đa 3 lần):
+      UPDATE "Product"
+      SET stock = stock - qty, version = version + 1
+      WHERE id = ? AND version = ? AND stock >= qty
+    end note
+    SS -> DB: updateMany(Product where id, version, stock >= qty)
+
+    alt #LightPink Hết hàng hoặc xung đột version sau 3 lần thử (count = 0)
+        DB --> SS: count = 0
+        SS --> OS: throw ConflictException({ code: 'OUT_OF_STOCK', productId })
+        deactivate SS
+        OS -> DB: Rollback $transaction
+        deactivate DB
+        OS --> OC: throw ConflictException
+        OC --> FE: 409 Conflict { code: "OUT_OF_STOCK", productId }
+        FE --> User: Báo món vừa hết hàng, giữ nguyên giỏ hàng
+    else #LightGreen Trừ tồn kho thành công (count = 1)
+        DB --> SS: count = 1
+        SS --> OS: reserve thành công
+        deactivate SS
+
+        opt Có promotion
+            OS -> PmS: consumeUsage(tx, promotion)
+            activate PmS
+            PmS -> DB: updateMany(Promotion usedCount < usageLimit -> +1)
+            DB --> PmS: count = 1
+            PmS --> OS: Đã ghi nhận lượt dùng
+            deactivate PmS
+        end
+
+        OS -> DB: Commit $transaction
+        deactivate DB
+        OS -> OS: orderEvents.emit('order.payment.pending')
+        OS --> OC: CreateOrderResult { orderId, status: PENDING, total, replayed: false }
+        OC --> FE: 201 Created { orderId, status: "PENDING", total }
+    end
+end
+deactivate OS
+deactivate OC
+
+== 2. Khởi tạo URL Thanh toán VNPay Sandbox v2.1.0 ==
+
+FE -> PC: POST /payments/vnpay/create-url\nHeader: Bearer <JWT>\nBody: { orderId, method: "CARD" | "WALLET" }
+activate PC
+PC -> DB: order.findUnique({ where: { id: orderId } })
 activate DB
-
-OS -> DB: Tạo Order (PENDING) + OrderItem + OrderItemTopping
-
-OS -> SS: reserve(tx, items)
-activate SS
-note over SS, DB
-  Optimistic Locking (OCC, retry tối đa 3 lần):
-  UPDATE "Product"
-  SET stock = stock - qty, version = version + 1
-  WHERE id = ? AND version = ? AND stock >= qty
+DB --> PC: order
+deactivate DB
+note right of PC
+  Kiểm tra quyền & trạng thái:
+  - !order -> 404 NotFound
+  - userId không khớp -> 403 Forbidden
+  - status ∉ {PENDING, PAYMENT_FAILED} -> 409 Conflict
 end note
 
-SS -> DB: updateMany(Product where version, stock >= qty)
-alt #LightPink Không đủ tồn kho hoặc xung đột phiên bản (count = 0 sau retry)
-    DB --> SS: count = 0
-    SS --> OS: throw ConflictException({ code: 'OUT_OF_STOCK', productId })
-    deactivate SS
-    OS -> DB: Rollback transaction
-    OS --> OC: throw ConflictException
-    deactivate OS
-    OC --> FE: 409 Conflict { code: "OUT_OF_STOCK", productId }
-    deactivate OC
-    FE --> User: Báo hết hàng trên giao diện, giữ nguyên giỏ hàng
-else #LightGreen Trừ tồn kho thành công (count = 1)
-    DB --> SS: count = 1
-    SS --> OS: reserve success
-    deactivate SS
-    activate OS
-    activate OC
-    OS -> DB: PromotionsService.consumeUsage(tx, promotion) (nếu có mã)
-    OS -> DB: Commit transaction
-    deactivate DB
-    OS --> OC: CreateOrderResult ({ orderId: 1001, status: PENDING, total: 45000 })
-    deactivate OS
-    OC --> FE: 201 Created { orderId: 1001, status: "PENDING", total: 45000 }
-    deactivate OC
-end
-
-== 2. Khởi tạo URL Thanh toán VNPay Sandbox ==
-
-FE -> PC: POST /payments/vnpay/create-url\nHeader: Bearer <JWT>\nBody: { orderId: 1001, method: "WALLET" }
-activate PC
-
-PC -> VS: createPaymentUrl({ orderId, amount, method, ipAddr })
+PC -> VS: createPaymentUrl({ orderId, amount: order.total, method, ipAddr })
 activate VS
 note over VS
-  Chuẩn hóa GMT+7 & hạn 15 phút:
-  vnp_TxnRef = 1001XWALLETX...
-  Ký số HMAC-SHA512 với VNP_HASH_SECRET
+  Chuẩn hóa GMT+7, hết hạn +15p:
+  vnp_TxnRef = {orderId}X{method}X{timestamp}
+  Ký HMAC-SHA512 bằng VNP_HASH_SECRET
 end note
 VS --> PC: paymentUrl ("https://sandbox.vnpayment.vn/...")
 deactivate VS
@@ -96,75 +151,93 @@ deactivate VS
 PC --> FE: 200 OK { paymentUrl }
 deactivate PC
 
-FE -> User: window.location.href = paymentUrl (Chuyển hướng trình duyệt)
+FE -> User: window.location.href = paymentUrl (Chuyển hướng cổng VNPay)
 deactivate FE
-deactivate User
 
-User -> Gateway: Xác thực thanh toán (Quét VNPAY-QR / Thẻ NCB OTP)
-activate User
+User -> Gateway: Xác thực thanh toán (Thẻ NCB + OTP hoặc Hủy giao dịch)
 activate Gateway
 
-== 3. Nhận thông báo IPN (Server-to-Server) & Hoàn tất đơn hàng ==
+== 3. Nhận IPN Webhook (Server-to-Server) & Cập nhật trạng thái ==
 
-Gateway -> PC: GET /payments/vnpay/ipn (Server-to-Server ngầm)\n?vnp_ResponseCode=00&vnp_TxnRef=1001...&vnp_SecureHash=...
+Gateway -> PC: GET /payments/vnpay/ipn?vnp_ResponseCode=...&vnp_SecureHash=...
 activate PC
 
 PC -> VS: verifyCallback(query)
 activate VS
-VS --> PC: { isValid: true, isSuccess: true, orderId: 1001, amount: 45000 }
+VS --> PC: { isValid, isSuccess, orderId, method, amount, responseCode, transactionNo }
 deactivate VS
 
-alt #LightGreen Chữ ký hợp lệ & Giao dịch thành công (ResponseCode = '00')
-    PC -> DB: Mở $transaction (khóa FOR UPDATE)
+alt #LightPink Sai chữ ký (!isValid)
+    PC --> Gateway: 200 OK { RspCode: "97", Message: "Fail checksum" }
+else #White Chữ ký hợp lệ
+    PC -> DB: order.findUnique({ where: { id: orderId } })
     activate DB
-    PC -> OStS: transition(tx, 1001, PAID)
-    activate OStS
-    OStS -> DB: Update Order status = PAID
-    OStS --> PC: order updated
-    deactivate OStS
-    PC -> DB: Payment.create(status: SUCCEEDED, method: "WALLET", UUID, SHA-256)
-    PC -> DB: LoyaltyHooksService.onPaid() -> User.points += points
-    DB --> PC: Commit transaction
+    DB --> PC: order
     deactivate DB
-    PC --> Gateway: 200 OK { RspCode: "00", Message: "success" }
-    deactivate PC
+    note right of PC
+      Đối soát trước khi ghi DB:
+      - !order -> RspCode "01"
+      - order.total != amount -> RspCode "04"
+      - status ∉ {PENDING, PAYMENT_FAILED} -> RspCode "02"
+    end note
 
-    Gateway --> FE: Redirect trình duyệt khách về /orders/vnpay-return?...
-    activate FE
-    FE -> PC: GET /payments/vnpay/return?vnp_...
-    activate PC
-    PC -> PC: Gọi nội bộ handleVnpayIpn(query) (đồng bộ localhost, idempotent)
-    PC -> VS: verifyCallback(query)
-    activate VS
-    VS --> PC: { isValid: true, isSuccess: true, orderId: 1001, method, responseCode }
-    deactivate VS
-    PC --> FE: 200 OK { isValid: true, isSuccess: true, orderId: 1001, method, responseCode, rspCode }
-    deactivate PC
+    PC -> DB: Mở $transaction\nSELECT id, status FROM "Order" WHERE id = ? FOR UPDATE\n+ payment.findUnique({ idempotencyKey })
+    activate DB
+
+    alt #LightGreen Giao dịch thành công (vnp_ResponseCode = '00')
+        PC -> OStS: transition(tx, orderId, PAID)
+        activate OStS
+        OStS -> DB: assertTransition & UPDATE Order SET status = PAID
+        OStS -> LS: handlePaidHook -> award(tx, order)
+        activate LS
+        LS -> DB: updateMany Order (WHERE pointsEarned = 0 -> points)\n+ UPDATE User SET loyaltyPoints += points
+        LS --> OStS: pointsEarned
+        deactivate LS
+        OStS --> PC: updatedOrder (PAID)
+        deactivate OStS
+
+        PC -> DB: payment.create(SUCCEEDED, idempotencyKey: vnpay_{orderId}_{txNo}_{code})
+        PC -> DB: Commit $transaction
+        deactivate DB
+        PC --> Gateway: 200 OK { RspCode: "00", Message: "success" }
+    else #LightPink Giao dịch thất bại / Khách hủy (vnp_ResponseCode != '00')
+        PC -> OStS: transition(tx, orderId, PAYMENT_FAILED)
+        activate OStS
+        OStS -> DB: assertTransition & UPDATE Order SET status = PAYMENT_FAILED
+        OStS --> PC: updatedOrder (PAYMENT_FAILED)
+        deactivate OStS
+
+        PC -> DB: payment.create(FAILED, failureReason, idempotencyKey)
+        PC -> DB: Commit $transaction
+        deactivate DB
+        PC --> Gateway: 200 OK { RspCode: "00", Message: "success" }
+    end
+end
+deactivate PC
+
+== 4. Callback trình duyệt về /orders/vnpay-return ==
+
+Gateway --> FE: Redirect về /orders/vnpay-return?vnp_...
+deactivate Gateway
+activate FE
+
+FE -> PC: GET /payments/vnpay/return?vnp_...
+activate PC
+PC -> PC: handleVnpayIpn(query) (đồng bộ localhost, idempotent)
+PC -> VS: verifyCallback(query)
+activate VS
+VS --> PC: { isValid, isSuccess, orderId, method, responseCode }
+deactivate VS
+PC --> FE: 200 OK { isValid, isSuccess, orderId, method, responseCode, rspCode }
+deactivate PC
+
+alt #LightGreen isValid && isSuccess
     FE -> FE: Xóa giỏ hàng (useCart.clear()) & dọn sessionStorage
-    FE --> User: Hiển thị kết quả thành công (#1001) & nút tới /orders/1001
-    deactivate FE
-    deactivate User
-else #LightPink Giao dịch thất bại hoặc khách hủy (ResponseCode != '00')
-    activate PC
-    PC -> DB: Mở $transaction
-    activate DB
-    PC -> OStS: transition(tx, 1001, PAYMENT_FAILED)
-    activate OStS
-    OStS -> DB: Update Order status = PAYMENT_FAILED
-    OStS --> PC: order updated
-    deactivate OStS
-    PC -> DB: Payment.create(status: FAILED, failureReason)
-    DB --> PC: Commit transaction
-    deactivate DB
-    PC --> Gateway: 200 OK { RspCode: "00", Message: "success" }
-    deactivate PC
-
-    Gateway --> FE: Redirect về /orders/vnpay-return?...
-    activate FE
-    FE --> User: Hiển thị lỗi thanh toán, nút "Thử thanh toán lại" hoặc "Xem đơn hàng #1001" (để hủy)
-    deactivate FE
-    deactivate User
+    FE --> User: Hiển thị thanh toán thành công (#orderId) & nút tới /orders/{id}
+else #LightPink Thất bại hoặc sai chữ ký
+    FE --> User: Giữ nguyên giỏ hàng; hiển thị lỗi,\nnút "Thử thanh toán lại" (/checkout) hoặc "Xem đơn hàng #{id}"
 end
 
-deactivate Gateway
+deactivate FE
+deactivate User
 @enduml

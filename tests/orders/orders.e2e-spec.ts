@@ -227,6 +227,7 @@ describe('Orders API (e2e) - POST /orders (Sub-task 6.6)', () => {
           status: 'PENDING',
           subtotal: EXPECTED_TOTAL,
           discount: 0,
+          promotionId: null,
           promoCode: null,
           total: EXPECTED_TOTAL,
           idempotencyKey: null,
@@ -271,7 +272,7 @@ describe('Orders API (e2e) - POST /orders (Sub-task 6.6)', () => {
         total: 160200,
       });
       expect(txMock.promotion.update).toHaveBeenCalledWith({
-        where: { code: 'BREW10' },
+        where: { id: 1 },
         data: { usedCount: { increment: 1 } },
       });
     });

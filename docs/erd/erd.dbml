@@ -150,7 +150,8 @@ Table Order {
   total integer [not null, default: 0, note: 'Số tiền phải trả = max(0, subtotal - discount)']
   subtotal integer [not null, default: 0, note: 'Tổng Σ OrderItem.lineTotal trước giảm giá']
   discount integer [not null, default: 0, note: 'Số tiền giảm giá (VND)']
-  promoCode varchar(64) [note: 'Mã giảm giá đã áp (IN HOA), không ràng buộc FK cứng để giữ lịch sử']
+  promotionId integer [ref: > Promotion.id, note: 'onDelete: Restrict; FK tới Promotion đã áp (nullable)']
+  promoCode varchar(64) [note: 'Snapshot mã giảm giá IN HOA tại thời điểm đặt; liên kết FK qua promotionId (Restrict)']
   pointsEarned integer [not null, default: 0, note: 'Điểm thưởng đã cộng khi vào PAID; dùng làm guard chống cộng đôi (WHERE pointsEarned = 0)']
   idempotencyKey varchar(128) [note: 'Khóa chống tạo trùng đơn theo cặp (userId, idempotencyKey)']
 
@@ -160,6 +161,7 @@ Table Order {
   indexes {
     (userId, idempotencyKey) [unique]
     (userId, createdAt)
+    promotionId
     (status, createdAt)
   }
 
@@ -252,5 +254,5 @@ Table Promotion {
     (isActive, startsAt, endsAt)
   }
 
-  Note: 'Mã giảm giá áp cho Order thông qua Order.promoCode (IN HOA). Khi hủy đơn, PromotionsService.releaseUsage giảm usedCount đi 1.'
+  Note: 'Mã giảm giá liên kết với Order qua FK Order.promotionId (onDelete: Restrict) và lưu snapshot Order.promoCode (IN HOA). Khi hủy đơn, PromotionsService.releaseUsage giảm usedCount đi 1.'
 }

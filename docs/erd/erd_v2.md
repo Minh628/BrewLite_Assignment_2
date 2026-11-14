@@ -38,7 +38,7 @@ erDiagram
     OrderItem ||--o{ OrderItemTopping : "kèm topping (Cascade)"
     Topping ||--o{ OrderItemTopping : "tham chiếu gốc (Restrict)"
     Order ||--o{ Payment : "thanh toán (Restrict)"
-    Promotion }o..o{ Order : "áp mã qua promoCode"
+    Promotion |o--o{ Order : "áp dụng giảm giá (Restrict)"
 
     User {
         int id PK "autoincrement"
@@ -69,7 +69,8 @@ erDiagram
         OrderStatus status "7 trạng thái"
         int subtotal "Tổng trước giảm (VND)"
         int discount "Số tiền giảm (VND)"
-        string promoCode "Mã giảm giá IN HOA (nullable)"
+        int promotionId FK "FK tới Promotion (nullable, Restrict)"
+        string promoCode "Snapshot mã giảm giá IN HOA (nullable)"
         int total "Tổng thanh toán = subtotal - discount"
         int pointsEarned "Điểm cộng khi PAID (guard chống cộng đôi)"
         string idempotencyKey "Unique theo (userId, idempotencyKey)"

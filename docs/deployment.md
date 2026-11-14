@@ -7,7 +7,9 @@
 - **Sơ đồ:** [`docs/diagrams/deployment.puml`](./diagrams/deployment.puml) · [`docs/diagrams/deployment.svg`](./diagrams/deployment.svg)
 - **Tài liệu liên quan:** [`docs/architecture/overview.md`](./architecture/overview.md) · [`docs/architecture/adr/001-monorepo.md`](./architecture/adr/001-monorepo.md) · [`docs/api-contract.md`](./api-contract.md) · [`docs/CONTRIBUTING.md`](./CONTRIBUTING.md)
 
-> ⚠️ **Trạng thái phương án:** Đây là **phương án nền tảng đề xuất** (Vercel + Render + Neon + GHCR) để không chặn tiến độ Task 3. Khi nhóm chốt platform khác (Railway/VPS/Fly.io), chỉ cần sửa nhãn node trong `.puml` và bảng §2 — cấu trúc luồng deploy không đổi.
+> ✅ **Trạng thái triển khai:** Đã chốt và triển khai production trên **Vercel (Web) + Render (API Docker) + Neon (PostgreSQL 16) + GHCR**.
+> - **Frontend PWA:** https://brew-lite-assignment-2.vercel.app
+> - **Backend API:** https://brewlite-assignment-2.onrender.com (Health: `/health`, Swagger: `/api-docs`)
 
 ---
 
@@ -28,9 +30,9 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 | Thành phần        | Nền tảng                        | Vai trò                                                                     | Artifact                                                                                 | Cổng                       |
 | ----------------- | ------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
 | **Web (PWA)**     | **Vercel**                      | Phục vụ Next.js 15 (App Router), CDN + HTTPS tự động                        | `apps/web/` (Next standalone khi Docker, hoặc Vercel build từ Root Directory `apps/web`) | 443                        |
-| **API**           | **Render Web Service (Docker)** | Chạy `apps/api/Dockerfile`, tự chạy migration khi start                     | `ghcr.io/<org>/brewlite-api:<commit-sha>`                                                | 3001 nội bộ, 443 qua proxy |
+| **API**           | **Render Web Service (Docker)** | Chạy `apps/api/Dockerfile`, tự chạy migration khi start                     | `ghcr.io/minh628/brewlite_assignment_2-api:<commit-sha>`                                 | 3001 nội bộ, 443 qua proxy |
 | **Database**      | **Neon PostgreSQL 16**          | Lưu trữ bền vững, SSL bắt buộc, connection pooling                          | `apps/api/prisma/migrations/`                                                            | 5432 (TLS, chỉ API)        |
-| **Registry**      | **GHCR**                        | Lưu image API (và web nếu deploy Docker), tag theo commit SHA               | `ghcr.io/<org>/brewlite-*`                                                               | —                          |
+| **Registry**      | **GHCR**                        | Lưu image API (và web nếu deploy Docker), tag theo commit SHA               | `ghcr.io/minh628/brewlite_assignment_2-*`                                                | —                          |
 | **Secrets**       | Env của từng platform           | `JWT_SECRET`, `DATABASE_URL`, `CORS_ORIGIN`, `VNP_*`, `NEXT_PUBLIC_API_URL` | —                                                                                        | —                          |
 | **Local tooling** | Docker Compose                  | `postgres`, `adminer`, `backend`, `frontend` + healthcheck                  | `docker-compose.yml`                                                                     | 5432/8080/3001/3000        |
 
@@ -57,7 +59,7 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 | `DATABASE_URL`    |    ✔     | `postgresql://user:pass@ep-xxx.neon.tech/brewlite?sslmode=require&schema=public` | **Bắt buộc** `sslmode=require` với Neon                                 |
 | `JWT_SECRET`      |    ✔     | chuỗi ngẫu nhiên ≥ 32 ký tự                                                      | Sinh bằng `openssl rand -base64 48`; **không tái sử dụng** secret local |
 | `PORT`            |    ✔     | `3001`                                                                           | Render tự inject; giữ 3001 cho khớp healthcheck                         |
-| `CORS_ORIGIN`     |    ✔     | `https://brewlite.vercel.app`                                                    | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
+| `CORS_ORIGIN`     |    ✔     | `https://brew-lite-assignment-2.vercel.app`                                      | Nhiều domain cách dấu phẩy; **không** dùng `*`                          |
 | `THROTTLE_TTL`    |    ○     | `60`                                                                             | Giây (mặc định 60)                                                      |
 | `THROTTLE_LIMIT`  |    ○     | `100`                                                                            | Request/phút toàn cục (mặc định 100)                                    |
 | `NODE_ENV`        |    ✔     | `production`                                                                     | Ẩn stack trace lỗi 500; chặn `POST /payments/simulate`                  |
@@ -65,13 +67,13 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 | `VNP_TMN_CODE`    |    ✔     | Mã merchant VNPay Sandbox                                                        | Lấy từ cổng dev VNPay; thiếu sẽ trả `503` khi gọi `vnpay/create-url`    |
 | `VNP_HASH_SECRET` |    ✔     | Secret HMAC-SHA512 VNPay Sandbox                                                 | **Secret — không commit**                                               |
 | `VNP_URL`         |    ○     | `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`                             | URL cổng thanh toán VNPay                                               |
-| `VNP_RETURN_URL`  |    ✔     | `https://brewlite.vercel.app/orders/vnpay-return`                                | URL redirect khách về FE sau khi thanh toán VNPay                       |
+| `VNP_RETURN_URL`  |    ✔     | `https://brew-lite-assignment-2.vercel.app/orders/vnpay-return`                  | URL redirect khách về FE sau khi thanh toán VNPay                       |
 
 ### 3.2. Web (Vercel)
 
-| Biến                  | Bắt buộc | Ví dụ                               | Ghi chú                                                     |
-| --------------------- | :------: | ----------------------------------- | ----------------------------------------------------------- |
-| `NEXT_PUBLIC_API_URL` |    ✔     | `https://brewlite-api.onrender.com` | **Nhúng vào bundle lúc build** — đổi giá trị phải build lại |
+| Biến                  | Bắt buộc | Ví dụ                                       | Ghi chú                                                     |
+| --------------------- | :------: | ------------------------------------------- | ----------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL` |    ✔     | `https://brewlite-assignment-2.onrender.com` | **Nhúng vào bundle lúc build** — đổi giá trị phải build lại |
 
 > `NEXT_PUBLIC_*` xuất hiện trong JavaScript phía client. **Không** đặt secret vào biến này.
 
@@ -92,7 +94,7 @@ Ranh giới: **chỉ Production** mới truy cập Internet công khai. DB khôn
 ```
 1. Neon: tạo project → copy DATABASE_URL (có sslmode=require)
 2. GHCR: tạo package (tự tạo khi push image lần đầu)
-3. Render: tạo Web Service (Docker) trỏ image ghcr.io/<org>/brewlite-api:<sha>
+3. Render: tạo Web Service (Docker) trỏ image ghcr.io/minh628/brewlite_assignment_2-api:<sha>
      - env: DATABASE_URL, JWT_SECRET, PORT, CORS_ORIGIN, NODE_ENV
      - health check path: /health
 4. Chờ Render build + khởi động → docker-entrypoint.sh tự chạy migrate + seed

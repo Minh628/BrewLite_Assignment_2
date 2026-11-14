@@ -1,5 +1,5 @@
 @startuml
-title Deployment Diagram - BrewLite (Production target: Vercel + Render + Neon + GHCR)
+title Deployment Diagram - BrewLite (Production: Vercel + Render + Neon + GHCR)
 
 ' ============================================================
 ' Nguồn sự thật cho sơ đồ này:
@@ -37,17 +37,17 @@ cloud "Internet / HTTPS" as internet
 node "GitHub" as github {
   component "Repository\nmain / feature/*" as repo
   component "GitHub Actions\nci.yml (CI)\ncd.yml (CD)" as actions
-  component "GHCR\nghcr.io/<org>/brewlite-api\nghcr.io/<org>/brewlite-web" as ghcr
+  component "GHCR\nghcr.io/minh628/brewlite_assignment_2-api\nghcr.io/minh628/brewlite_assignment_2-web" as ghcr
 }
 
 ' ---------- Production ----------
 
 node "Vercel (Edge + Serverless)" as vercel {
-  component "Next.js 15 — Web/PWA\nnext build (standalone)\nHTTPS + CDN\nEnv: NEXT_PUBLIC_API_URL" as web
+  component "Next.js 15 — Web/PWA\nnext build\nHTTPS + CDN\nEnv: NEXT_PUBLIC_API_URL" as web
 }
 
 node "Render (Docker Runtime)" as render {
-  component "NestJS API container\nimage: ghcr.io/<org>/brewlite-api:<sha>\nENTRYPOINT docker-entrypoint.sh\nmigrate deploy → seed → node dist/main.js\nPORT 3001 (chỉ nhận traffic HTTPS từ Render proxy)" as api
+  component "NestJS API container\nimage: ghcr.io/minh628/brewlite_assignment_2-api:<sha>\nENTRYPOINT docker-entrypoint.sh\nmigrate deploy → seed → node dist/main.js\nPORT 3001 (chỉ nhận traffic HTTPS từ Render proxy)" as api
   component "GET /health\n→ 200 {status, uptime, service, database, version}" as health
 }
 
@@ -118,10 +118,10 @@ envProd ..> vercel
 envProd ..> neon
 
 legend right
-  | Thành phần | Nền tảng đề xuất | Ghi chú |
-  | Web (PWA) | Vercel | HTTPS + CDN tự động, Next.js native |
-  | API | Render Web Service (Docker) | Image từ GHCR, health check /health |
-  | DB | Neon PostgreSQL 16 | Serverless, free tier, SSL bắt buộc |
+  | Thành phần | Nền tảng production | Ghi chú |
+  | Web (PWA) | Vercel | https://brew-lite-assignment-2.vercel.app |
+  | API | Render Web Service (Docker) | https://brewlite-assignment-2.onrender.com |
+  | DB | Neon PostgreSQL 16 | Serverless, SSL bắt buộc |
   | Registry | GHCR | Miễn phí, dùng GITHUB_TOKEN |
   | Secret | Env của platform | Không commit, không log |
 endlegend

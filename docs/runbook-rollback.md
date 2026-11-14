@@ -17,7 +17,7 @@
 
 ## 2. Rollback API (Render + image GHCR)
 
-Mỗi lần phát hành CD đẩy image gắn tag **commit SHA ngắn** và semver lên `ghcr.io/<org>/brewlite-api`. Do đó luôn có bản trước để quay lại.
+Mỗi lần phát hành CD đẩy image gắn tag **commit SHA ngắn** và semver lên `ghcr.io/minh628/brewlite_assignment_2-api`. Do đó luôn có bản trước để quay lại.
 
 1. Xác định SHA/tag bản ổn định gần nhất: tab **Actions → BrewLite CD** (lần chạy xanh trước đó), hoặc **Packages** trên GitHub.
 2. Chọn một trong hai cách:
